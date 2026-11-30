@@ -99,7 +99,7 @@ spec:
     # #277's per-initiative writer tuples, but this rule's tuples
     # (user:<client_id>@clients member of the services team) are written by
     # platform and already exist in dev/staging/prod. Still fails closed —
-    # there's no in-app fallback on these two routes (unlike process-approval's
+    # there's no in-app fallback on these routes (unlike process-approval's
     # ALLOWED_APPROVERS), so any caller without the tuple 403s.
     # No anonymous_authenticator pairing: anonymous callers 401 here (fail
     # auth) rather than 403 (denied authz) like an authenticated caller does.
