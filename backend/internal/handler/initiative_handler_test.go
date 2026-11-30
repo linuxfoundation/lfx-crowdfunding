@@ -38,6 +38,8 @@ type initiativeRepo struct {
 	ownerEmailErr       error
 	listPublishedResult []models.InitiativeSummary
 	listPublishedErr    error
+	beneficiaryEmails   []string
+	beneficiaryErr      error
 	lastFilter          models.InitiativeFilter
 }
 
@@ -109,6 +111,9 @@ func (r *initiativeRepo) GetOwnerInfoBySlug(_ context.Context, _ string) (models
 		return models.OwnerInfo{}, r.ownerEmailErr
 	}
 	return models.OwnerInfo{Email: r.ownerEmail}, nil
+}
+func (r *initiativeRepo) ListBeneficiaryEmails(_ context.Context, _ string) ([]string, error) {
+	return r.beneficiaryEmails, r.beneficiaryErr
 }
 func (r *initiativeRepo) ListPublished(_ context.Context) ([]models.InitiativeSummary, error) {
 	return r.listPublishedResult, r.listPublishedErr

@@ -259,8 +259,11 @@ A narrow read-only M2M endpoint for RS to replace its OpenSearch reads of CF-own
 | Method | Path | Returns | Used by |
 |---|---|---|---|
 | `GET` | `/crowdfunding/initiatives/{slug}/owner-info` | `{email, name}` of the initiative owner | RS — resolve owner email for expense/beneficiary notifications |
+| `GET` | `/crowdfunding/initiatives/{id}/beneficiaries` | `{data: [{email}]}` — current beneficiaries | RS — confirm an expense submitter is a beneficiary before emailing the owner for approval |
 
 `{slug}` is the initiative slug. No status filter is applied — the endpoint works for any initiative status so RS can resolve owner details regardless of publication state.
+
+`{id}` is the initiative UUID from `published-list`; a non-UUID or unknown id returns 404. The beneficiaries endpoint also applies no status filter.
 
 ### Stripe Webhook
 

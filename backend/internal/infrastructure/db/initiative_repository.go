@@ -180,6 +180,50 @@ func (r *InitiativeRepository) GetOwnerInfoBySlug(ctx context.Context, slug stri
 	return info, nil
 }
 
+// ListBeneficiaryEmails returns the distinct, lower-cased emails of the initiative's current
+// beneficiaries. The LEFT JOIN yields a single NULL row for an initiative without beneficiaries,
+// so zero rows means the initiative itself does not exist.
+func (r *InitiativeRepository) ListBeneficiaryEmails(ctx context.Context, id string) ([]string, error) {
+	ctx, span := initiativeTracer.Start(ctx, "db.initiatives.ListBeneficiaryEmails")
+	defer span.End()
+	span.SetAttributes(attribute.String("db.initiative_id", id))
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT LOWER(TRIM(b.email))
+		FROM initiatives i
+		LEFT JOIN initiative_beneficiaries b
+			ON b.initiative_id = i.id AND TRIM(COALESCE(b.email, '')) <> ''
+		WHERE i.id = $1
+		ORDER BY 1`, id)
+	if err != nil {
+		span.RecordError(err)
+		return nil, fmt.Errorf("list beneficiary emails: %w", err)
+	}
+	defer rows.Close()
+
+	found := false
+	emails := []string{}
+	for rows.Next() {
+		found = true
+		var email *string
+		if err := rows.Scan(&email); err != nil {
+			span.RecordError(err)
+			return nil, fmt.Errorf("scan beneficiary email: %w", err)
+		}
+		if email != nil {
+			emails = append(emails, *email)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		span.RecordError(err)
+		return nil, fmt.Errorf("iterate beneficiary emails: %w", err)
+	}
+	if !found {
+		return nil, domain.ErrInitiativeNotFound
+	}
+	return emails, nil
+}
+
 // ListPublished returns the ID and Name of every published initiative, ordered by name.
 // Intended for M2M callers — no pagination, no Ledger enrichment.
 func (r *InitiativeRepository) ListPublished(ctx context.Context) ([]models.InitiativeSummary, error) {

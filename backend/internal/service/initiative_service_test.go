@@ -97,6 +97,9 @@ func (m *mockInitiativeRepo) GetOwnerInfoBySlug(_ context.Context, _ string) (mo
 	}
 	return models.OwnerInfo{Email: m.ownerEmail, Name: m.ownerName}, nil
 }
+func (m *mockInitiativeRepo) ListBeneficiaryEmails(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
 func (m *mockInitiativeRepo) ListPublished(_ context.Context) ([]models.InitiativeSummary, error) {
 	return nil, nil
 }
@@ -523,6 +526,9 @@ func (m *mockRepoForEnrich) UpdateAttribution(_ context.Context, _ string, _ mod
 }
 func (m *mockRepoForEnrich) GetOwnerInfoBySlug(_ context.Context, _ string) (models.OwnerInfo, error) {
 	return models.OwnerInfo{}, nil
+}
+func (m *mockRepoForEnrich) ListBeneficiaryEmails(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
 }
 func (m *mockRepoForEnrich) ListPublished(_ context.Context) ([]models.InitiativeSummary, error) {
 	return nil, nil

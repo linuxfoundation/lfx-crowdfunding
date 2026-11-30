@@ -698,6 +698,26 @@ func (h *InitiativeHandler) GetOwnerInfo(w http.ResponseWriter, r *http.Request)
 	JSON(w, http.StatusOK, info)
 }
 
+// ListBeneficiaries handles GET /crowdfunding/initiatives/{id}/beneficiaries.
+// Requires a valid bearer token with the access:manage scope (M2M only).
+// Returns the email addresses of the current beneficiaries of the initiative with
+// the given UUID, so the Reimbursement Service can confirm an expense submitter
+// belongs to the initiative before emailing its owner for approval.
+func (h *InitiativeHandler) ListBeneficiaries(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	results, err := h.svc.ListBeneficiaries(r.Context(), id)
+	if err != nil {
+		Error(w, err)
+		return
+	}
+	// PII response — must never be stored in shared or proxy caches.
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Vary", "Authorization")
+	JSON(w, http.StatusOK, map[string]any{
+		"data": results,
+	})
+}
+
 // ListPublished handles GET /crowdfunding/initiatives/published-list.
 // Requires a valid bearer token with the access:manage scope (M2M only).
 // Returns the ID and Name of every published initiative, for use by the

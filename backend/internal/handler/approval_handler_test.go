@@ -73,6 +73,9 @@ func (r *apprInitiativeRepo) UpdateAttribution(_ context.Context, _ string, _ mo
 func (r *apprInitiativeRepo) GetOwnerInfoBySlug(_ context.Context, _ string) (models.OwnerInfo, error) {
 	return models.OwnerInfo{}, nil
 }
+func (r *apprInitiativeRepo) ListBeneficiaryEmails(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
 func (r *apprInitiativeRepo) ListPublished(_ context.Context) ([]models.InitiativeSummary, error) {
 	return nil, nil
 }

@@ -60,6 +60,9 @@ func (r *summaryInitiativeRepo) UpdateAttribution(_ context.Context, _ string, _
 func (r *summaryInitiativeRepo) GetOwnerInfoBySlug(_ context.Context, _ string) (models.OwnerInfo, error) {
 	return models.OwnerInfo{}, nil
 }
+func (r *summaryInitiativeRepo) ListBeneficiaryEmails(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
 func (r *summaryInitiativeRepo) ListPublished(_ context.Context) ([]models.InitiativeSummary, error) {
 	return nil, nil
 }

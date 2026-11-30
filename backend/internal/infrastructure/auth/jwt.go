@@ -29,7 +29,7 @@ const DefaultClockSkew = 5 * time.Second
 const ScopeMe = "access:me"
 
 // ScopeManage is the OAuth2 scope reserved for privileged admin/M2M routes.
-// Guards the M2M owner-info and published-list routes. Bypass mode grants this
+// Guards the M2M owner-info, beneficiaries and published-list routes. Bypass mode grants this
 // scope so local dev keeps working.
 const ScopeManage = "access:manage"
 

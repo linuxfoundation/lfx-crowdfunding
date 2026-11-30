@@ -402,6 +402,8 @@ func NewServer(ctx context.Context, cfg *Config, logger *slog.Logger) (*Server, 
 		r.With(jwtAuth.Middleware, jwtAuth.RequireScope(auth.ScopeManage)).
 			Get("/initiatives/{slug}/owner-info", initiativeH.GetOwnerInfo)
 		r.With(jwtAuth.Middleware, jwtAuth.RequireScope(auth.ScopeManage)).
+			Get("/initiatives/{id}/beneficiaries", initiativeH.ListBeneficiaries)
+		r.With(jwtAuth.Middleware, jwtAuth.RequireScope(auth.ScopeManage)).
 			Get("/initiatives/published-list", initiativeH.ListPublished)
 
 		// Expense action — proxies action to the Reimbursement Service.
