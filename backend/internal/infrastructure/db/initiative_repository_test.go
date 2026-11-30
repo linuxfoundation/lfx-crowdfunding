@@ -676,7 +676,12 @@ func TestInitiativeRepository_ListBeneficiaryEmails(t *testing.T) {
 	withoutBeneficiaries := seedInitiative(t, ctx, owner.ID, "Empty Fund", "empty-fund")
 
 	// Duplicates differing only in case/whitespace collapse; NULL and blank emails are dropped.
-	for _, email := range []any{" Mentee@Example.com ", "mentee@example.com", "alpha@example.com", nil, "  "} {
+	// Whitespace covers tabs, line breaks and non-breaking spaces, not just spaces.
+	for _, email := range []any{
+		" Mentee@Example.com ", "mentee@example.com", "\tmentee@example.com\r\n",
+		"alpha@example.com", "\u00a0Alpha@example.com\u00a0",
+		nil, "  ", "\t\n",
+	} {
 		if _, err := testPool.Exec(ctx,
 			`INSERT INTO crowdfunding.initiative_beneficiaries (initiative_id, name, email) VALUES ($1, 'b', $2)`,
 			withBeneficiaries.ID, email); err != nil {
@@ -684,8 +689,8 @@ func TestInitiativeRepository_ListBeneficiaryEmails(t *testing.T) {
 		}
 	}
 	if _, err := testPool.Exec(ctx,
-		`INSERT INTO crowdfunding.initiative_beneficiaries (initiative_id, name, email) VALUES ($1, 'b', '  ')`,
-		withoutBeneficiaries.ID); err != nil {
+		`INSERT INTO crowdfunding.initiative_beneficiaries (initiative_id, name, email) VALUES ($1, 'b', $2)`,
+		withoutBeneficiaries.ID, " \t\n"); err != nil {
 		t.Fatalf("insert blank beneficiary: %v", err)
 	}
 

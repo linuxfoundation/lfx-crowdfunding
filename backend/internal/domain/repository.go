@@ -48,10 +48,10 @@ type InitiativeRepository interface {
 	// initiative with the given slug, regardless of initiative status. Used by M2M callers.
 	GetOwnerInfoBySlug(ctx context.Context, slug string) (models.OwnerInfo, error)
 
-	// ListBeneficiaryEmails returns the distinct, lower-cased email addresses of the
-	// current beneficiaries of the initiative with the given UUID, regardless of
-	// initiative status. Returns ErrInitiativeNotFound when no such initiative exists.
-	// Used by M2M callers.
+	// ListBeneficiaryEmails returns the distinct, lower-cased, whitespace-trimmed email
+	// addresses of the current beneficiaries of the initiative with the given UUID,
+	// regardless of initiative status. Returns ErrInitiativeNotFound when no such
+	// initiative exists. Used by M2M callers.
 	ListBeneficiaryEmails(ctx context.Context, id string) ([]string, error)
 
 	// ListPublished returns the ID and Name of every published initiative.
