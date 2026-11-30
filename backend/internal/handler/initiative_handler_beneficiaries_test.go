@@ -78,6 +78,12 @@ func TestListBeneficiaries_Errors(t *testing.T) {
 			if w.Code != tt.want {
 				t.Fatalf("expected %d, got %d: %s", tt.want, w.Code, w.Body.String())
 			}
+			if got := w.Header().Get("Cache-Control"); got != "private, no-store" {
+				t.Errorf("expected Cache-Control %q on an error, got %q", "private, no-store", got)
+			}
+			if got := w.Header().Get("Vary"); got != "Authorization" {
+				t.Errorf("expected Vary %q on an error, got %q", "Authorization", got)
+			}
 		})
 	}
 }

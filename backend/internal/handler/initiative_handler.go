@@ -704,15 +704,16 @@ func (h *InitiativeHandler) GetOwnerInfo(w http.ResponseWriter, r *http.Request)
 // the given UUID, so the Reimbursement Service can confirm an expense submitter
 // belongs to the initiative before emailing its owner for approval.
 func (h *InitiativeHandler) ListBeneficiaries(w http.ResponseWriter, r *http.Request) {
+	// PII endpoint: set before the lookup so error responses carry these headers too
+	// and a 404 is never cached past the initiative's creation.
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Vary", "Authorization")
 	id := chi.URLParam(r, "id")
 	results, err := h.svc.ListBeneficiaries(r.Context(), id)
 	if err != nil {
 		Error(w, err)
 		return
 	}
-	// PII response — must never be stored in shared or proxy caches.
-	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set("Vary", "Authorization")
 	JSON(w, http.StatusOK, map[string]any{
 		"data": results,
 	})
