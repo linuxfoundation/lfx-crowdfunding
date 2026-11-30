@@ -281,6 +281,8 @@ func TestListBeneficiaries(t *testing.T) {
 		{name: "none", id: id, repoOut: []string{}, want: []models.BeneficiaryContact{}, wantCalls: 1},
 		{name: "not found", id: id, repoErr: domain.ErrInitiativeNotFound, wantErr: domain.ErrInitiativeNotFound, wantCalls: 1},
 		{name: "non-uuid id never reaches the repo", id: "my-slug", wantErr: domain.ErrInitiativeNotFound},
+		{name: "urn form reaches the repo as the canonical id", id: "urn:uuid:6F1C2C8E-4A0B-4B8E-9B7A-2D0F1E3C4B5A",
+			repoOut: []string{"a@example.com"}, want: []models.BeneficiaryContact{{Email: "a@example.com"}}, wantCalls: 1},
 		{name: "repo error", id: id, repoErr: errors.New("db down"), wantCalls: 1},
 	}
 	for _, tt := range tests {
@@ -289,8 +291,8 @@ func TestListBeneficiaries(t *testing.T) {
 			repo := &listInitiativeRepo{
 				onListBeneficiaryEmails: func(_ context.Context, got string) ([]string, error) {
 					calls++
-					if got != tt.id {
-						t.Errorf("repo id: got %q, want %q", got, tt.id)
+					if got != id {
+						t.Errorf("repo id: got %q, want %q", got, id)
 					}
 					return tt.repoOut, tt.repoErr
 				},

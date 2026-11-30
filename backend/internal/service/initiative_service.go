@@ -334,10 +334,13 @@ func (s *InitiativeService) ListBeneficiaries(ctx context.Context, id string) ([
 	defer span.End()
 	span.SetAttributes(attribute.String("initiative.id", id))
 
-	if _, err := uuid.Parse(id); err != nil {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
 		return nil, domain.ErrInitiativeNotFound
 	}
-	emails, err := s.repo.ListBeneficiaryEmails(ctx, id)
+	// Query with the canonical form: uuid.Parse also accepts urn:uuid:, braced and
+	// 32-hex spellings, and Postgres rejects the urn:uuid: one.
+	emails, err := s.repo.ListBeneficiaryEmails(ctx, parsed.String())
 	if err != nil {
 		if errors.Is(err, domain.ErrInitiativeNotFound) {
 			return nil, err
