@@ -17,14 +17,15 @@ import (
 // service methods. Unlike mockInitiativeRepo it lets each lookup be driven
 // independently, which the ownership-scoped reads require.
 type listInitiativeRepo struct {
-	onGetByID       func(context.Context, string) (*models.Initiative, error)
-	onGetBySlug     func(context.Context, string) (*models.Initiative, error)
-	onGetIDBySlug   func(context.Context, string) (string, error)
-	onResolveSlug   func(context.Context, string) (string, error)
-	onList          func(context.Context, models.InitiativeFilter) ([]*models.Initiative, *models.PaginationMeta, error)
-	onListPublished func(context.Context) ([]models.InitiativeSummary, error)
-	onDelete        func(context.Context, string) error
-	onGetUsersByIDs func(context.Context, []string) (map[string]models.User, error)
+	onGetByID               func(context.Context, string) (*models.Initiative, error)
+	onGetBySlug             func(context.Context, string) (*models.Initiative, error)
+	onGetIDBySlug           func(context.Context, string) (string, error)
+	onResolveSlug           func(context.Context, string) (string, error)
+	onList                  func(context.Context, models.InitiativeFilter) ([]*models.Initiative, *models.PaginationMeta, error)
+	onListPublished         func(context.Context) ([]models.InitiativeSummary, error)
+	onListBeneficiaryEmails func(context.Context, string) ([]string, error)
+	onDelete                func(context.Context, string) error
+	onGetUsersByIDs         func(context.Context, []string) (map[string]models.User, error)
 }
 
 func (r *listInitiativeRepo) GetByID(ctx context.Context, id string) (*models.Initiative, error) {
@@ -83,6 +84,12 @@ func (r *listInitiativeRepo) GetInitiativesByIDs(_ context.Context, _ []string) 
 }
 func (r *listInitiativeRepo) GetOwnerInfoBySlug(_ context.Context, _ string) (models.OwnerInfo, error) {
 	return models.OwnerInfo{}, nil
+}
+func (r *listInitiativeRepo) ListBeneficiaryEmails(ctx context.Context, id string) ([]string, error) {
+	if r.onListBeneficiaryEmails != nil {
+		return r.onListBeneficiaryEmails(ctx, id)
+	}
+	return nil, nil
 }
 func (r *listInitiativeRepo) ListPublished(ctx context.Context) ([]models.InitiativeSummary, error) {
 	if r.onListPublished != nil {
@@ -253,6 +260,70 @@ func TestListPublished_RepoError(t *testing.T) {
 	_, err := newReadSvc(repo, &mockUserRepository{}).ListPublished(context.Background())
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+// --- ListBeneficiaries ---
+
+func TestListBeneficiaries(t *testing.T) {
+	const id = "6f1c2c8e-4a0b-4b8e-9b7a-2d0f1e3c4b5a"
+	tests := []struct {
+		name      string
+		id        string
+		repoOut   []string
+		repoErr   error
+		want      []models.BeneficiaryContact
+		wantErr   error
+		wantCalls int
+	}{
+		{name: "beneficiaries", id: id, repoOut: []string{"a@example.com", "b@example.com"},
+			want: []models.BeneficiaryContact{{Email: "a@example.com"}, {Email: "b@example.com"}}, wantCalls: 1},
+		{name: "none", id: id, repoOut: []string{}, want: []models.BeneficiaryContact{}, wantCalls: 1},
+		{name: "not found", id: id, repoErr: domain.ErrInitiativeNotFound, wantErr: domain.ErrInitiativeNotFound, wantCalls: 1},
+		{name: "non-uuid id never reaches the repo", id: "my-slug", wantErr: domain.ErrInitiativeNotFound},
+		{name: "urn form reaches the repo as the canonical id", id: "urn:uuid:6F1C2C8E-4A0B-4B8E-9B7A-2D0F1E3C4B5A",
+			repoOut: []string{"a@example.com"}, want: []models.BeneficiaryContact{{Email: "a@example.com"}}, wantCalls: 1},
+		{name: "repo error", id: id, repoErr: errors.New("db down"), wantCalls: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			repo := &listInitiativeRepo{
+				onListBeneficiaryEmails: func(_ context.Context, got string) ([]string, error) {
+					calls++
+					if got != id {
+						t.Errorf("repo id: got %q, want %q", got, id)
+					}
+					return tt.repoOut, tt.repoErr
+				},
+			}
+			out, err := newReadSvc(repo, &mockUserRepository{}).ListBeneficiaries(context.Background(), tt.id)
+			if calls != tt.wantCalls {
+				t.Errorf("repo calls: got %d, want %d", calls, tt.wantCalls)
+			}
+			switch {
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("error: got %v, want %v", err, tt.wantErr)
+				}
+				return
+			case tt.repoErr != nil:
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+				return
+			case err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(out) != len(tt.want) {
+				t.Fatalf("got %+v, want %+v", out, tt.want)
+			}
+			for i := range out {
+				if out[i] != tt.want[i] {
+					t.Errorf("[%d]: got %+v, want %+v", i, out[i], tt.want[i])
+				}
+			}
+		})
 	}
 }
 

@@ -325,6 +325,36 @@ func (s *InitiativeService) GetOwnerInfoBySlug(ctx context.Context, slug string)
 	return info, nil
 }
 
+// ListBeneficiaries returns the current beneficiaries of the initiative with the given UUID,
+// regardless of initiative status. A non-UUID id is reported as ErrInitiativeNotFound rather
+// than reaching the database. Intended for M2M callers (e.g. Reimbursement Service expense
+// approval routing).
+func (s *InitiativeService) ListBeneficiaries(ctx context.Context, id string) ([]models.BeneficiaryContact, error) {
+	ctx, span := initiativeSvcTracer.Start(ctx, "InitiativeService.ListBeneficiaries")
+	defer span.End()
+	span.SetAttributes(attribute.String("initiative.id", id))
+
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return nil, domain.ErrInitiativeNotFound
+	}
+	// Query with the canonical form: uuid.Parse also accepts urn:uuid:, braced and
+	// 32-hex spellings, and Postgres rejects the urn:uuid: one.
+	emails, err := s.repo.ListBeneficiaryEmails(ctx, parsed.String())
+	if err != nil {
+		if errors.Is(err, domain.ErrInitiativeNotFound) {
+			return nil, err
+		}
+		span.RecordError(err)
+		return nil, fmt.Errorf("list beneficiaries: %w", err)
+	}
+	out := make([]models.BeneficiaryContact, 0, len(emails))
+	for _, e := range emails {
+		out = append(out, models.BeneficiaryContact{Email: e})
+	}
+	return out, nil
+}
+
 // ListPublished returns the ID and Name of every published initiative.
 // Intended for M2M callers (e.g. Reimbursement Service initiative picker).
 func (s *InitiativeService) ListPublished(ctx context.Context) ([]models.InitiativeSummary, error) {

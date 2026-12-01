@@ -662,3 +662,55 @@ func TestInitiativeRepository_DuplicateSlug_Conflict(t *testing.T) {
 		t.Errorf("Update() to taken slug error = %v, want ErrConflict", err)
 	}
 }
+
+func TestInitiativeRepository_ListBeneficiaryEmails(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping DB integration test")
+	}
+	ctx := context.Background()
+	truncate(t, ctx, "crowdfunding.initiatives", "crowdfunding.users")
+
+	owner := seedUser(t, ctx, "beneficiaries-owner")
+	repo := NewInitiativeRepository(testPool)
+	withBeneficiaries := seedInitiative(t, ctx, owner.ID, "Jenkins", "jenkins")
+	withoutBeneficiaries := seedInitiative(t, ctx, owner.ID, "Empty Fund", "empty-fund")
+
+	// Duplicates differing only in case/whitespace collapse; NULL and blank emails are dropped.
+	// Whitespace covers tabs, line breaks and non-breaking spaces, not just spaces.
+	for _, email := range []any{
+		" Mentee@Example.com ", "mentee@example.com", "\tmentee@example.com\r\n",
+		"alpha@example.com", "\u00a0Alpha@example.com\u00a0",
+		nil, "  ", "\t\n",
+	} {
+		if _, err := testPool.Exec(ctx,
+			`INSERT INTO crowdfunding.initiative_beneficiaries (initiative_id, name, email) VALUES ($1, 'b', $2)`,
+			withBeneficiaries.ID, email); err != nil {
+			t.Fatalf("insert beneficiary: %v", err)
+		}
+	}
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO crowdfunding.initiative_beneficiaries (initiative_id, name, email) VALUES ($1, 'b', $2)`,
+		withoutBeneficiaries.ID, " \t\n"); err != nil {
+		t.Fatalf("insert blank beneficiary: %v", err)
+	}
+
+	got, err := repo.ListBeneficiaryEmails(ctx, withBeneficiaries.ID)
+	if err != nil {
+		t.Fatalf("ListBeneficiaryEmails() error = %v", err)
+	}
+	if len(got) != 2 || got[0] != "alpha@example.com" || got[1] != "mentee@example.com" {
+		t.Errorf("ListBeneficiaryEmails() = %v, want [alpha@example.com mentee@example.com]", got)
+	}
+
+	got, err = repo.ListBeneficiaryEmails(ctx, withoutBeneficiaries.ID)
+	if err != nil {
+		t.Fatalf("ListBeneficiaryEmails() without beneficiaries error = %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Errorf("ListBeneficiaryEmails() without beneficiaries = %#v, want empty non-nil slice", got)
+	}
+
+	if _, err := repo.ListBeneficiaryEmails(ctx, uuid.New().String()); !errors.Is(err, domain.ErrInitiativeNotFound) {
+		t.Errorf("ListBeneficiaryEmails() unknown id error = %v, want ErrInitiativeNotFound", err)
+	}
+}

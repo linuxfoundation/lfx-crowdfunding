@@ -183,6 +183,7 @@ backend/
 | `GET` | `/crowdfunding/ledger-adjustments?initiative_id=` | `access:me` (approver list) | Recorded returns and payouts |
 | `POST` | `/crowdfunding/stripe/webhook` | Stripe HMAC | Stripe event receiver |
 | `GET` | `/crowdfunding/initiatives/{slug}/owner-info` | `access:manage` | Reimbursement Service: initiative owner info |
+| `GET` | `/crowdfunding/initiatives/{id}/beneficiaries` | `access:manage` | Reimbursement Service: current beneficiary emails, to confirm an expense submitter belongs to the initiative |
 
 ---
 

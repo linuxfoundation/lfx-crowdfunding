@@ -54,7 +54,7 @@ ingress:
   # Must be disabled before/at the same time heimdall.enabled is flipped to
   # true (in lfx-v2-argocd values) — otherwise the backend stays reachable
   # directly via this Ingress, bypassing every Heimdall RuleSet-only control
-  # (published-list/owner-info denies, process-approval openfga_check).
+  # (published-list/owner-info/beneficiaries denies, process-approval openfga_check).
   # Tracked in #282.
   enabled: false
   className: ""
@@ -148,7 +148,7 @@ heimdall:
 # Stays false until this backend emits FGA tuples for its initiatives — the
 # crowdfunding_initiative FGA type (lfx-v2-helm#172) has merged, but until
 # tuples exist there's nothing to check against, so a real check would deny
-# everyone. Does NOT gate the services rule (owner-info/published-list) —
+# everyone. Does NOT gate the services rule (owner-info/published-list/beneficiaries) —
 # that rule's tuples are platform-managed, already exist in every env, and
 # it always checks FGA regardless of this flag.
 openfga:
@@ -170,7 +170,7 @@ app:
   # against (relation: member) once openfga.enabled is true. Name fixed by
   # the accepted ADR (backend/docs/rewrite/12-fga-authorization-model.md).
   approversTeamName: crowdfunding_approvers
-  # servicesTeamName is the OpenFGA team object the owner-info/published-list
+  # servicesTeamName is the OpenFGA team object the owner-info/published-list/beneficiaries
   # M2M routes are checked against (relation: member) whenever heimdall.enabled
   # is true — this check is not gated on openfga.enabled, since its tuples
   # are platform-managed and already exist in every env. Members are

@@ -59,6 +59,11 @@ type OwnerInfo struct {
 	Name  string `json:"name,omitempty"`
 }
 
+// BeneficiaryContact holds the PII field returned by the M2M beneficiaries endpoint.
+type BeneficiaryContact struct {
+	Email string `json:"email"`
+}
+
 // InitiativeSummary holds the minimal fields returned by the M2M published-list endpoint.
 type InitiativeSummary struct {
 	ID   string `json:"id"`

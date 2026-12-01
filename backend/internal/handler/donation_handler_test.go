@@ -126,6 +126,9 @@ func (r *donationInitiativeRepo) UpdateAttribution(_ context.Context, _ string, 
 func (r *donationInitiativeRepo) GetOwnerInfoBySlug(_ context.Context, _ string) (models.OwnerInfo, error) {
 	return models.OwnerInfo{}, nil
 }
+func (r *donationInitiativeRepo) ListBeneficiaryEmails(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
 func (r *donationInitiativeRepo) ListPublished(_ context.Context) ([]models.InitiativeSummary, error) {
 	return nil, nil
 }

@@ -99,7 +99,7 @@ forwards a Heimdall-minted JWT, which is the only kind the backend accepts (see
 | Scope | Issued to | Route class | Identity source |
 |---|---|---|---|
 | `access:me` | Users (via interactive login) | `/crowdfunding/me/*` — everything a user does on their own data (initiatives, donations, subscriptions, payment methods) | `https://sso.linuxfoundation.org/claims/username` JWT claim |
-| `access:manage` | M2M clients (client_credentials) | M2M endpoints (e.g. `GET /crowdfunding/initiatives/{slug}/owner-info`) — machine-to-machine, no user context (Reimbursement Service) | `sub` claim (Auth0 M2M client subject; no user identity) |
+| `access:manage` | M2M clients (client_credentials) | M2M endpoints (e.g. `GET /crowdfunding/initiatives/{slug}/owner-info`, `GET /crowdfunding/initiatives/{id}/beneficiaries`) — machine-to-machine, no user context (Reimbursement Service) | `sub` claim (Auth0 M2M client subject; no user identity) |
 
 The scope itself is the access control gate; no client ID allowlist is needed.
 
@@ -239,7 +239,7 @@ There is no logged-in user in this flow, so the user-token pattern does not appl
 authenticates as itself via the **Auth0 client credentials grant** (`client_id` / `client_secret`)
 with the `access:manage` scope, and calls a dedicated M2M endpoint on the CF API. The access is **read-only**.
 
-### 3.1 Implemented Endpoint
+### 3.1 Implemented Endpoints
 
 ```
 GET /crowdfunding/initiatives/{slug}/owner-info
@@ -255,6 +255,24 @@ GET /crowdfunding/initiatives/{slug}/owner-info
 Returns the email address and display name of the initiative owner. No status filter is applied —
 the endpoint works for initiatives in any status. Used by the Reimbursement Service to resolve
 the owner contact for expense and beneficiary notifications.
+
+```
+GET /crowdfunding/initiatives/{id}/beneficiaries
+  Authorization: Bearer {M2M token, access:manage}
+
+  200 →
+  {
+    "data": [
+      { "email": "…" }
+    ]
+  }
+```
+
+Returns the distinct, lower-cased email addresses of the initiative's current beneficiaries
+(an empty `data` array when it has none). `{id}` is the initiative UUID returned by
+`published-list`; a non-UUID or unknown id returns 404. No status filter is applied. Used by
+the Reimbursement Service to confirm an expense submitter belongs to the tagged initiative
+before emailing its owner for approval.
 
 ### 3.2 Token Acquisition
 
@@ -356,7 +374,7 @@ owner check runs after the scope is validated.
 | **`access:me` + owner** | `PUT /crowdfunding/initiatives/{id}/attribution` | Heimdall: a `deny_all` guard on the body shape, `openfga_check owner` on `crowdfunding_initiative:{id}`, then `auditor` on `b2b_org:{entity_uid}` or `auditor_guard` on `project:{entity_uid}` from the body (none for `personal`); 403 on deny. Service: creator check (403 for a writer, 404 for anyone else), `submitted`-only (400), and the same affiliation check (403 on miss, 503 on outage). |
 | **`access:me` + writer on parent** | `GET /crowdfunding/organizations/{uid}/initiatives`, `GET /crowdfunding/projects/{uid}/initiatives` | Heimdall `openfga_check` — `writer` on `b2b_org:{uid}`, `writer_guard` on `project:{uid}` (403 on deny, 502 on outage); this rule always enforces the check, even with `openfga.enabled: false`, and lowercases the project uid so it matches the canonical tuple object. No service-side check (platform rule: the gateway JWT is the authorization). Returns every status attributed to that entity, `private, no-store`. |
 | **`access:me` + auditor on org** | `GET /crowdfunding/organizations/{uid}/donations` | Heimdall `openfga_check` — `auditor` on `b2b_org:{uid}` (403 on deny, 502 on outage), so everyone who can view the company in the Org lens sees its donations; always enforced, even with `openfga.enabled: false`, because rows carry donor emails. No service-side check. `private, no-store`. |
-| **`access:manage`** | `GET /crowdfunding/initiatives/{slug}/owner-info` (Reimbursement Service: initiative owner email + name) | `Middleware` — 403 if `access:manage` absent. No owner check (no user context). |
+| **`access:manage`** | `GET /crowdfunding/initiatives/{slug}/owner-info` (Reimbursement Service: initiative owner email + name), `GET /crowdfunding/initiatives/{id}/beneficiaries` (Reimbursement Service: current beneficiary emails) | `Middleware` — 403 if `access:manage` absent. No owner check (no user context). |
 
 > **Approval routes.** Initiative approval (`process-approval`), offline org donations
 > (`/crowdfunding/offline-donations`, #464) and ledger adjustments (`/crowdfunding/ledger-adjustments`,
