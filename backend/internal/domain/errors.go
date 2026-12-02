@@ -31,6 +31,10 @@ var (
 	// Webhook handlers use this to skip idempotent re-processing (e.g. Ledger POST,
 	// emails) on Stripe retry events without returning an error.
 	ErrAlreadyProcessed = errors.New("already processed")
+	// ErrSubscriptionCanceled is returned by UpdateByStripeSubscriptionID when the
+	// subscription is canceled and the requested status is another one. Canceled
+	// is terminal, so webhook handlers acknowledge the event without retrying.
+	ErrSubscriptionCanceled = errors.New("subscription is canceled")
 	// ErrExpenseReportNotFound is returned when the Reimbursement Service responds
 	// with 404 for a given expense report ID.
 	ErrExpenseReportNotFound = errors.New("expense report not found")

@@ -312,12 +312,18 @@ The body is limited to 64 KiB. Configure the endpoint secret via
 |---|---|
 | `payment_intent.succeeded` | Sets `donations.status = 'succeeded'`, stores `stripe_charge_id` from `latest_charge.id` |
 | `payment_intent.payment_failed` | Sets `donations.status = 'failed'` |
-| `invoice.payment_succeeded` | Sets `subscriptions.status = 'active'` for the related subscription |
-| `invoice.payment_failed` | Sets `subscriptions.status = 'past_due'` for the related subscription |
+| `invoice.payment_succeeded` | Sets `subscriptions.status = 'active'` for the related subscription (a canceled one stays canceled; emails are still sent) |
+| `invoice.payment_failed` | Sets `subscriptions.status = 'past_due'` for the related subscription (a canceled one stays canceled) |
 | `customer.subscription.deleted` | Sets `subscriptions.status = 'canceled'` (fired by Stripe after too many failed invoices or a Dashboard cancellation) |
 
 All other event types are acknowledged with `200` and logged; they do not
 affect the DB.
+
+`canceled` is terminal: Stripe never reactivates a canceled subscription, and
+after the last failed retry it sends `invoice.payment_failed` and
+`customer.subscription.deleted` together, in no guaranteed order. An invoice
+event for a canceled subscription is acknowledged with `200` and leaves the
+status unchanged.
 
 ### Stripe Dashboard configuration
 
@@ -748,6 +754,8 @@ invoice.payment_failed      DELETE /subscriptions/:id
 invoice.payment_succeeded ──▶ back to active
 invoice.payment_failed (exhausted) ──▶ Stripe deletes ──▶ canceled
 ```
+
+`canceled` is terminal: no webhook moves a subscription out of it.
 
 ---
 

@@ -140,6 +140,7 @@ type SubscriptionRepository interface {
 	Create(ctx context.Context, sub *models.Subscription) (*models.Subscription, error)
 	Update(ctx context.Context, sub *models.Subscription) (*models.Subscription, error)
 	// UpdateByStripeSubscriptionID is called by the Stripe webhook to advance subscription status.
+	// Canceled is terminal: moving a canceled row to another status returns ErrSubscriptionCanceled.
 	UpdateByStripeSubscriptionID(ctx context.Context, stripeSubID, status string) error
 	// SetB2BOrgSFID stores the matched b2b_org SFID; an SFID already stored is kept.
 	SetB2BOrgSFID(ctx context.Context, id, sfid string) error
