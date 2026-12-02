@@ -51,5 +51,10 @@ CVE-2026-93753
 # (minimatch 3), archiver (glob 10, minimatch 5) and @vercel/nft (glob 13) load.
 # All are build or lint tooling run on developer-controlled patterns, never on
 # request input, and none ships in the Nitro server bundle.
+# CVE-2026-137196 (glob ignore patterns skip the braceExpandMax limit) and
+# CVE-2026-140006 (minimatch.escape() output mismatch) are the same case: fixed
+# only in glob 14 / minimatch 11, reached only by the same build/lint tooling.
 CVE-2026-118773
 CVE-2026-118764
+CVE-2026-137196
+CVE-2026-140006
