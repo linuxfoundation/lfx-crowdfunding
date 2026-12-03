@@ -221,16 +221,21 @@ func flattenSponsors(list models.LedgerSponsorList, hidden func(ledgerUserID str
 		if u.Total <= 0 {
 			continue
 		}
-		avatarURL := u.AvatarURL
-		if avatarURL == "" {
-			avatarURL = generatedAvatarURL(u.ID, u.Name)
-		}
 		if hidden != nil && hidden(u.ID) {
 			sponsors = append(sponsors, models.Sponsor{Name: anonymousName, AvatarURL: anonymousAvatarURL(), TotalCents: u.Total})
 			continue
 		}
+		// A cache row written before #513 can still hold an email as the name.
+		name := u.Name
+		if models.LooksLikeEmail(name) {
+			name = anonymousName
+		}
+		avatarURL := u.AvatarURL
+		if avatarURL == "" {
+			avatarURL = generatedAvatarURL(u.ID, name)
+		}
 		// ID is omitted: for individuals it is the donor's Auth0 subject.
-		sponsors = append(sponsors, models.Sponsor{Name: u.Name, AvatarURL: avatarURL, TotalCents: u.Total})
+		sponsors = append(sponsors, models.Sponsor{Name: name, AvatarURL: avatarURL, TotalCents: u.Total})
 	}
 	slices.SortFunc(sponsors, func(a, b models.Sponsor) int {
 		return cmp.Compare(b.TotalCents, a.TotalCents) // descending
@@ -1700,9 +1705,17 @@ func enrichTransactionsFromDB(ctx context.Context, repo domain.InitiativeReposit
 			t.DonorName = anonymousName
 			t.DonorLogoURL = anonymousAvatarURL()
 		} else if t.LedgerUserID != "" {
+			if maskAnonymous {
+				// Public rows never show an email as the name (#513).
+				t.DonorName = models.PublicDisplayName(t.DonorName)
+			}
 			if user, ok := users[t.LedgerUserID]; ok {
-				if user.Name != "" {
-					t.DonorName = user.Name
+				name := user.Name
+				if maskAnonymous {
+					name = user.PublicName()
+				}
+				if name != "" {
+					t.DonorName = name
 				}
 				t.DonorLogoURL = user.AvatarURL
 			}

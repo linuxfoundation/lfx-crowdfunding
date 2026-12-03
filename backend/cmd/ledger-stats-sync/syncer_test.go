@@ -393,7 +393,9 @@ func TestEnrichSponsors(t *testing.T) {
 	t.Parallel()
 
 	userMap := map[string]models.User{
-		"auth0|u1": {ID: "auth0|u1", Name: "Jane Doe", AvatarURL: "http://avatar.io/jane.png"},
+		"auth0|u1":         {ID: "auth0|u1", Name: "Jane Doe", AvatarURL: "http://avatar.io/jane.png"},
+		"auth0|email":      {ID: "auth0|email", Name: "sam@example.com", GivenName: "Sam", FamilyName: "Lee"},
+		"auth0|email-only": {ID: "auth0|email-only", Name: "kim@example.com"},
 	}
 
 	tests := []struct {
@@ -436,6 +438,14 @@ func TestEnrichSponsors(t *testing.T) {
 			},
 			wantOrgNames:      []string{"Acme Inc.", "LF as sent"},
 			wantOrgAvatarURLs: []string{"", ""},
+		},
+		{
+			// #513: Auth0 sets name to the email when an account has no name.
+			name: "email names fall back to given + family name, else Anonymous",
+			raw: models.LedgerRawSponsors{
+				Individuals: []models.LedgerRawSponsor{{ID: "auth0|email", Total: 100}, {ID: "auth0|email-only", Total: 100}},
+			},
+			wantUserNames: []string{"Sam Lee", "Anonymous"},
 		},
 		{
 			name: "empty ID strings are dropped",

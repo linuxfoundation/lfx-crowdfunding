@@ -139,7 +139,7 @@ func (r *LedgerStatsRepository) GetUsersByIDs(ctx context.Context, userIDs []str
 	}
 
 	const q = `
-		SELECT id, legacy_user_id, name, avatar_url, created_on, updated_on
+		SELECT id, legacy_user_id, name, given_name, family_name, avatar_url, created_on, updated_on
 		FROM users
 		WHERE legacy_user_id = ANY($1)`
 
@@ -155,11 +155,13 @@ func (r *LedgerStatsRepository) GetUsersByIDs(ctx context.Context, userIDs []str
 			u            models.User
 			legacyUserID *string
 			name         *string
+			givenName    *string
+			familyName   *string
 			avatarURL    *string
 			createdOn    *time.Time
 			updatedOn    *time.Time
 		)
-		if err := rows.Scan(&u.ID, &legacyUserID, &name, &avatarURL, &createdOn, &updatedOn); err != nil {
+		if err := rows.Scan(&u.ID, &legacyUserID, &name, &givenName, &familyName, &avatarURL, &createdOn, &updatedOn); err != nil {
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
 		if legacyUserID != nil {
@@ -167,6 +169,12 @@ func (r *LedgerStatsRepository) GetUsersByIDs(ctx context.Context, userIDs []str
 		}
 		if name != nil {
 			u.Name = *name
+		}
+		if givenName != nil {
+			u.GivenName = *givenName
+		}
+		if familyName != nil {
+			u.FamilyName = *familyName
 		}
 		if avatarURL != nil {
 			u.AvatarURL = *avatarURL
