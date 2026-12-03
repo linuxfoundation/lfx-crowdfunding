@@ -403,3 +403,76 @@ func TestWebhookIntegration_SubscriptionActivated(t *testing.T) {
 	_, _ = handlerTestPool.Exec(ctx, "DELETE FROM crowdfunding.initiatives WHERE id = $1", initiativeID)
 	_, _ = handlerTestPool.Exec(ctx, "DELETE FROM crowdfunding.users WHERE id = $1", userID)
 }
+
+// TestWebhookIntegration_SubscriptionDeletedThenPaymentFailed covers #509: Stripe
+// sends customer.subscription.deleted and invoice.payment_failed together after the
+// last retry. When the deletion is processed first, the row must stay canceled.
+func TestWebhookIntegration_SubscriptionDeletedThenPaymentFailed(t *testing.T) {
+	skipIfNoTestDB(t)
+
+	ctx := context.Background()
+	const subID = "sub_int_test_509"
+
+	cleanup := func() {
+		_, _ = handlerTestPool.Exec(ctx, "DELETE FROM crowdfunding.subscriptions WHERE stripe_subscription_id = $1", subID)
+		_, _ = handlerTestPool.Exec(ctx, "DELETE FROM crowdfunding.initiatives WHERE slug = 'int-test-sub-509'")
+		_, _ = handlerTestPool.Exec(ctx, "DELETE FROM crowdfunding.users WHERE email = 'test-sub-509@int-test.example.com'")
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	userID := uuid.New()
+	if _, err := handlerTestPool.Exec(ctx, `
+		INSERT INTO crowdfunding.users (id, username, email) VALUES ($1, $2, $3)
+	`, userID, "test_int_user_509", "test-sub-509@int-test.example.com"); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	initiativeID := uuid.New()
+	if _, err := handlerTestPool.Exec(ctx, `
+		INSERT INTO crowdfunding.initiatives
+		(id, initiative_type, owner_id, name, slug, status)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, initiativeID, "test", userID, "Integration Test 509", "int-test-sub-509", "published"); err != nil {
+		t.Fatalf("seed initiative: %v", err)
+	}
+	if _, err := handlerTestPool.Exec(ctx, `
+		INSERT INTO crowdfunding.subscriptions
+		(id, initiative_id, user_id, stripe_subscription_id, status, frequency, current_amount_in_cents)
+		VALUES (gen_random_uuid(), $1, $2, $3, 'active', 'monthly', 2500)
+	`, initiativeID, userID, subID); err != nil {
+		t.Fatalf("seed subscription: %v", err)
+	}
+
+	h := handler.NewWebhookHandler(&intStripeClient{}, &intLedgerClient{},
+		db.NewDonationRepository(handlerTestPool), db.NewSubscriptionRepository(handlerTestPool),
+		&intEmailService{}, "whsec_test_integration_509", discardLogger(), false, 0)
+
+	post := func(eventType string, object map[string]any) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]any{
+			"id": "evt_" + eventType, "type": eventType, "data": map[string]any{"object": object},
+		})
+		if err != nil {
+			t.Fatalf("marshal %s: %v", eventType, err)
+		}
+		if rr := postSignedWebhook(t, h, payload, ""); rr.Code != http.StatusOK {
+			t.Fatalf("%s: webhook status = %d, want 200; body: %s", eventType, rr.Code, rr.Body.String())
+		}
+	}
+
+	post("customer.subscription.deleted", map[string]any{"id": subID, "object": "subscription", "status": "canceled"})
+	post("invoice.payment_failed", map[string]any{
+		"id": "in_int_test_509", "object": "invoice", "billing_reason": "subscription_cycle",
+		"parent": map[string]any{"subscription_details": map[string]any{"subscription": map[string]string{"id": subID}}},
+	})
+
+	var status string
+	if err := handlerTestPool.QueryRow(ctx,
+		`SELECT status FROM crowdfunding.subscriptions WHERE stripe_subscription_id = $1`, subID,
+	).Scan(&status); err != nil {
+		t.Fatalf("query subscription status: %v", err)
+	}
+	if status != models.SubscriptionStatusCanceled {
+		t.Errorf("subscription status = %q, want canceled", status)
+	}
+}

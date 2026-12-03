@@ -362,17 +362,24 @@ func (h *WebhookHandler) handleInvoicePaymentSucceeded(r *http.Request, event st
 		subMeta = map[string]string{}
 	}
 	if err := h.subscriptionRepo.UpdateByStripeSubscriptionID(r.Context(), subID, models.SubscriptionStatusActive); err != nil {
-		if errors.Is(err, domain.ErrAlreadyProcessed) {
+		switch {
+		case errors.Is(err, domain.ErrAlreadyProcessed):
 			h.logger.Debug("invoice.payment_succeeded: already processed, skipping", "sub_id", subID)
 			return nil
+		case errors.Is(err, domain.ErrSubscriptionCanceled):
+			// The charge is real (e.g. paid just before a cancellation that was
+			// processed first), so the donor still gets the receipt below.
+			h.logger.Info("invoice.payment_succeeded: subscription is canceled, status left unchanged", "sub_id", subID)
+		default:
+			if !errors.Is(err, domain.ErrSubscriptionNotFound) {
+				h.logger.Error("invoice.payment_succeeded: DB update failed",
+					"sub_id", subID, "error", err)
+			}
+			return fmt.Errorf("invoice.payment_succeeded: db update: %w", err)
 		}
-		if !errors.Is(err, domain.ErrSubscriptionNotFound) {
-			h.logger.Error("invoice.payment_succeeded: DB update failed",
-				"sub_id", subID, "error", err)
-		}
-		return fmt.Errorf("invoice.payment_succeeded: db update: %w", err)
+	} else {
+		h.logger.Info("invoice.payment_succeeded: subscription activated", "sub_id", subID)
 	}
-	h.logger.Info("invoice.payment_succeeded: subscription activated", "sub_id", subID)
 
 	// Only v2 subscriptions (created by this service) get email treatment here.
 	// v1 LFF subscriptions carry no version metadata; the Ledger service handles
@@ -488,6 +495,12 @@ func (h *WebhookHandler) handleInvoicePaymentFailed(r *http.Request, event strip
 	if err := h.subscriptionRepo.UpdateByStripeSubscriptionID(r.Context(), subID, models.SubscriptionStatusPastDue); err != nil {
 		if errors.Is(err, domain.ErrAlreadyProcessed) {
 			h.logger.Debug("invoice.payment_failed: already processed, skipping", "sub_id", subID)
+			return nil
+		}
+		// Stripe sends this together with customer.subscription.deleted after
+		// the last retry; when the deletion is processed first, keep canceled.
+		if errors.Is(err, domain.ErrSubscriptionCanceled) {
+			h.logger.Info("invoice.payment_failed: subscription is canceled, status left unchanged", "sub_id", subID)
 			return nil
 		}
 		if !errors.Is(err, domain.ErrSubscriptionNotFound) {

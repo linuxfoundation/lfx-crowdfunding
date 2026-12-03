@@ -460,6 +460,26 @@ func TestWebhookHandler_InvoicePaymentFailed_FirstInvoice_SkipsDBUpdate(t *testi
 	}
 }
 
+// Stripe sends invoice.payment_failed with customer.subscription.deleted after the
+// last retry; when the deletion is processed first, the event is acknowledged.
+func TestWebhookHandler_InvoicePaymentFailed_Canceled_Returns200(t *testing.T) {
+	sr := &wbSubscriptionRepo{
+		onUpdateByStripeSubscriptionID: func(_ context.Context, _, _ string) error {
+			return domain.ErrSubscriptionCanceled
+		},
+	}
+	invoiceJSON := `{"billing_reason":"subscription_cycle","parent":{"subscription_details":{"subscription":{"id":"sub_canceled_001"}}}}`
+	event := buildEvent("invoice.payment_failed", invoiceJSON)
+	sc := &wbStripeClient{
+		onConstruct: func(_ []byte, _ string, _ string) (stripe.Event, error) { return event, nil },
+	}
+
+	rr := postWebhook(t, newTestWebhookHandler(sc, &wbDonationRepo{}, sr), "t=1,v1=sig", `{}`)
+	if rr.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rr.Code)
+	}
+}
+
 // --- customer.subscription.deleted ---
 
 func TestWebhookHandler_SubscriptionDeleted_MarksCanceled(t *testing.T) {
@@ -934,6 +954,38 @@ func TestWebhookHandler_InvoicePaymentSucceeded_V2_SendsEmails(t *testing.T) {
 	}
 	if ledgerCalled {
 		t.Error("Ledger must not be called from invoice.payment_succeeded (Ledger service handles this)")
+	}
+	if gotConfirmTo != "jane@example.com" {
+		t.Errorf("confirmation email to = %q, want jane@example.com", gotConfirmTo)
+	}
+	if gotAdminOwner != "owner@example.com" {
+		t.Errorf("admin email owner = %q, want owner@example.com", gotAdminOwner)
+	}
+}
+
+// A paid invoice processed after the cancellation leaves the status alone but
+// still sends the receipt: the charge is real.
+func TestWebhookHandler_InvoicePaymentSucceeded_V2_Canceled_SendsEmails(t *testing.T) {
+	var gotConfirmTo, gotAdminOwner string
+
+	sr := &wbSubscriptionRepo{
+		onUpdateByStripeSubscriptionID: func(_ context.Context, _, _ string) error {
+			return domain.ErrSubscriptionCanceled
+		},
+	}
+	es := &wbEmailService{
+		onConfirmation: func(toEmail, _, _, _, _ string) { gotConfirmTo = toEmail },
+		onAdminNotify:  func(ownerEmail, _, _, _, _, _ string) { gotAdminOwner = ownerEmail },
+	}
+	event := buildEvent("invoice.payment_succeeded", invV2JSON)
+	sc := &wbStripeClient{
+		onConstruct: func(_ []byte, _ string, _ string) (stripe.Event, error) { return event, nil },
+	}
+
+	rr := postWebhook(t, newTestWebhookHandlerFull(sc, &wbDonationRepo{}, sr, &wbLedgerClient{}, es), "t=1,v1=sig", `{}`)
+
+	if rr.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rr.Code)
 	}
 	if gotConfirmTo != "jane@example.com" {
 		t.Errorf("confirmation email to = %q, want jane@example.com", gotConfirmTo)

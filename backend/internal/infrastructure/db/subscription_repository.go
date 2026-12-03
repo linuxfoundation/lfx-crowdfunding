@@ -354,7 +354,8 @@ func (r *SubscriptionRepository) Create(ctx context.Context, s *models.Subscript
 // UpdateByStripeSubscriptionID is called by the Stripe webhook to advance
 // the subscription status (e.g. incomplete → active, active → past_due).
 // Returns ErrAlreadyProcessed if the subscription is already in the target
-// status (enabling idempotent webhook retries), or ErrSubscriptionNotFound.
+// status (enabling idempotent webhook retries), ErrSubscriptionCanceled if it
+// is canceled and the target is another status, or ErrSubscriptionNotFound.
 func (r *SubscriptionRepository) UpdateByStripeSubscriptionID(ctx context.Context, stripeSubID, status string) error {
 	ctx, span := subscriptionTracer.Start(ctx, "db.subscriptions.UpdateByStripeSubscriptionID")
 	defer span.End()
@@ -376,10 +377,14 @@ func (r *SubscriptionRepository) UpdateByStripeSubscriptionID(ctx context.Contex
 		}
 	}
 
+	// Canceled is terminal: Stripe never reactivates a canceled subscription, and
+	// it sends invoice.payment_failed and customer.subscription.deleted together
+	// after the last retry, so a late invoice event must not overwrite canceled.
 	const q = `
 		UPDATE subscriptions SET status = $2, updated_on = NOW()
 		WHERE stripe_subscription_id = $1
-		  AND status IS DISTINCT FROM $2`
+		  AND status IS DISTINCT FROM $2
+		  AND status IS DISTINCT FROM 'canceled'`
 
 	tag, err := r.pool.Exec(ctx, q, stripeSubID, status)
 	if err != nil {
@@ -387,15 +392,19 @@ func (r *SubscriptionRepository) UpdateByStripeSubscriptionID(ctx context.Contex
 		return fmt.Errorf("update subscription by stripe id: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		var exists bool
-		if err := r.pool.QueryRow(ctx,
-			`SELECT EXISTS(SELECT 1 FROM subscriptions WHERE stripe_subscription_id = $1)`, stripeSubID,
-		).Scan(&exists); err != nil {
+		var total, canceled int
+		if err := r.pool.QueryRow(ctx, `
+			SELECT count(*), count(*) FILTER (WHERE status = 'canceled')
+			FROM subscriptions WHERE stripe_subscription_id = $1`, stripeSubID,
+		).Scan(&total, &canceled); err != nil {
 			span.RecordError(err)
 			return fmt.Errorf("check subscription existence: %w", err)
 		}
-		if !exists {
+		if total == 0 {
 			return domain.ErrSubscriptionNotFound
+		}
+		if canceled > 0 && status != models.SubscriptionStatusCanceled {
+			return domain.ErrSubscriptionCanceled
 		}
 		return domain.ErrAlreadyProcessed
 	}

@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/domain"
@@ -127,6 +128,55 @@ func TestSubscriptionRepository_UpdateByStripeSubscriptionID(t *testing.T) {
 	}
 	if !isNotFound(err, domain.ErrAlreadyProcessed) {
 		t.Errorf("error = %v, want ErrAlreadyProcessed", err)
+	}
+}
+
+// Canceled is terminal: a late invoice event (payment_failed → past_due,
+// payment_succeeded → active) must not move a canceled row (#509). A late paid
+// invoice still stamps first_paid_at, since the charge happened.
+func TestSubscriptionRepository_UpdateByStripeSubscriptionID_CanceledIsTerminal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping DB integration test")
+	}
+	ctx := context.Background()
+	truncate(t, ctx, "crowdfunding.subscriptions", "crowdfunding.initiatives", "crowdfunding.users")
+
+	owner := seedUser(t, ctx, "sub-owner-canceled")
+	initiative := seedInitiative(t, ctx, owner.ID, "Canceled Initiative", "canceled-initiative")
+	created := seedSubscription(t, ctx, owner.ID, initiative.ID, models.SubscriptionStatusPastDue, "sub_test_canceled")
+	repo := NewSubscriptionRepository(testPool)
+
+	if err := repo.UpdateByStripeSubscriptionID(ctx, "sub_test_canceled", models.SubscriptionStatusCanceled); err != nil {
+		t.Fatalf("UpdateByStripeSubscriptionID(past_due→canceled) error = %v", err)
+	}
+
+	for _, status := range []string{models.SubscriptionStatusPastDue, models.SubscriptionStatusActive, models.SubscriptionStatusIncomplete} {
+		err := repo.UpdateByStripeSubscriptionID(ctx, "sub_test_canceled", status)
+		if !errors.Is(err, domain.ErrSubscriptionCanceled) {
+			t.Errorf("UpdateByStripeSubscriptionID(canceled→%s) error = %v, want ErrSubscriptionCanceled", status, err)
+		}
+	}
+
+	// A repeated cancellation is still an idempotent retry.
+	if err := repo.UpdateByStripeSubscriptionID(ctx, "sub_test_canceled", models.SubscriptionStatusCanceled); !errors.Is(err, domain.ErrAlreadyProcessed) {
+		t.Errorf("UpdateByStripeSubscriptionID(canceled→canceled) error = %v, want ErrAlreadyProcessed", err)
+	}
+
+	got, err := repo.GetByID(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetByID() error = %v", err)
+	}
+	if got.Status != models.SubscriptionStatusCanceled {
+		t.Errorf("Status = %q, want %q", got.Status, models.SubscriptionStatusCanceled)
+	}
+	var paid bool
+	if err := testPool.QueryRow(ctx,
+		`SELECT first_paid_at IS NOT NULL FROM crowdfunding.subscriptions WHERE id = $1`, created.ID,
+	).Scan(&paid); err != nil {
+		t.Fatalf("read first_paid_at: %v", err)
+	}
+	if !paid {
+		t.Error("first_paid_at not set by a paid invoice on a canceled subscription")
 	}
 }
 
