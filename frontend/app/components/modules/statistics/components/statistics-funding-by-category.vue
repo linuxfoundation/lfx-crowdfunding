@@ -52,7 +52,7 @@ SPDX-License-Identifier: MIT
       <!-- Combined stacked bar; "Others" sits last (right-most) -->
       <lfx-progress-bar
         :values="displayCategories.map(categoryBarPercent)"
-        :colors="displayCategories.map((c) => categoryColor(c.name))"
+        :color-classes="displayCategories.map((c) => getCategoryVisual(c.name).bgClass)"
         :tooltips="displayCategories.map(categoryTooltip)"
         :min-segment-width="6"
         :hide-empty="true"
@@ -76,7 +76,7 @@ SPDX-License-Identifier: MIT
             <div class="flex items-center gap-3">
               <div
                 class="size-6 rounded-full flex items-center justify-center shrink-0"
-                :style="categoryBg(category.name)"
+                :class="getCategoryVisual(category.name).bgClass"
               >
                 <lfx-icon
                   :name="getCategoryVisual(category.name).icon"
@@ -155,10 +155,6 @@ const othersCategory = computed((): FundingCategory | null => {
 const displayCategories = computed((): FundingCategory[] =>
   othersCategory.value ? [...mainCategories.value, othersCategory.value] : mainCategories.value,
 );
-
-const categoryColor = (name: string): string => getCategoryVisual(name).color;
-
-const categoryBg = (name: string) => `background-color: ${categoryColor(name)}`;
 
 const total = () => props.categories.reduce((sum, c) => sum + c.raisedCents, 0);
 

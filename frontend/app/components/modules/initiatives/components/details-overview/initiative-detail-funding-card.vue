@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 <template>
   <lfx-card
     class="p-6 flex flex-col gap-8"
-    :style="{ backgroundImage: cardGradient }"
+    :class="cardGradientClass"
   >
     <!-- Current balance + progress -->
     <div class="flex flex-col gap-6">
@@ -125,7 +125,7 @@ const typeConfig = computed(
   () => initiativeTypeConfigMap[props.initiative.initiativeType] ?? defaultInitiativeTypeConfig,
 );
 
-const cardGradient = computed(() => typeConfig.value.gradient);
+const cardGradientClass = computed(() => typeConfig.value.gradientClass);
 
 const formatAmount = formatAmountCents;
 
