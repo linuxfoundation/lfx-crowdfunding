@@ -9,7 +9,9 @@ export interface NavCard {
   icon: string;
   tagline: string;
   href: string;
-  gradient: string;
+  // A class, not an inline style: extensions like Dark Reader rewrite inline colour styles
+  // before hydration, which Vue reports as a hydration mismatch.
+  gradientClass: string;
 }
 
 export const navCards: NavCard[] = [
@@ -19,7 +21,7 @@ export const navCards: NavCard[] = [
     icon: 'chart-pie-simple',
     tagline: '$5.8M funds raised by 1,842 supporters',
     href: AppRoute.Statistics,
-    gradient: 'linear-gradient(180deg, #ffffff 0%, #ecf4ff 100%)',
+    gradientClass: 'bg-[linear-gradient(180deg,#ffffff_0%,#ecf4ff_100%)]',
   },
   {
     id: 'for-projects',
@@ -27,7 +29,7 @@ export const navCards: NavCard[] = [
     icon: 'laptop-code',
     tagline: 'Raise funds for your open source project',
     href: AppRoute.ForProjects,
-    gradient: 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%)',
+    gradientClass: 'bg-[linear-gradient(180deg,#ffffff_0%,#f1f5f9_100%)]',
   },
   {
     id: 'for-companies',
@@ -35,6 +37,6 @@ export const navCards: NavCard[] = [
     icon: 'buildings',
     tagline: 'Invest in the open source your business depends on',
     href: AppRoute.ForCompanies,
-    gradient: 'linear-gradient(180deg, #ffffff 0%, #ede9fe 100%)',
+    gradientClass: 'bg-[linear-gradient(180deg,#ffffff_0%,#ede9fe_100%)]',
   },
 ];

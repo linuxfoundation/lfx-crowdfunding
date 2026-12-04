@@ -5,5 +5,7 @@ export interface InitiativeTypeConfig {
   label: string;
   icon: string;
   colorClass: string;
-  gradient: string;
+  // A class, not an inline style: extensions like Dark Reader rewrite inline colour styles
+  // before hydration, which Vue reports as a hydration mismatch.
+  gradientClass: string;
 }
