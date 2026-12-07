@@ -1,9 +1,11 @@
 // Copyright The Linux Foundation and each contributor to LFX.
 // SPDX-License-Identifier: MIT
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { RumEvent } from '@datadog/browser-rum';
 import {
+  createTranslatedErrorFilter,
+  HYDRATION_WARNING_SOURCE,
   hydrationWarningMessage,
   isInjectedEvalCspReport,
   isTranslatedPage,
@@ -207,5 +209,90 @@ describe('isTranslationMismatch', () => {
       false,
     );
     expect(isTranslationMismatch(nodeMismatch({ nodeName: '#text' }))).toBe(false);
+  });
+});
+
+describe('createTranslatedErrorFilter', () => {
+  const warning = () =>
+    ({
+      type: 'error',
+      error: { source: 'custom', message: '[Vue warn]: Hydration node mismatch: ...' },
+      context: { source: HYDRATION_WARNING_SOURCE },
+    }) as unknown as RumEvent;
+  const completed = () =>
+    ({
+      type: 'error',
+      error: { source: 'console', message: 'Hydration completed but contains mismatches.' },
+    }) as unknown as RumEvent;
+  const otherError = () =>
+    ({
+      type: 'error',
+      error: { source: 'source', message: 'TypeError: x is undefined' },
+      context: { page: 'detail' },
+    }) as unknown as RumEvent;
+
+  it('replaces translated hydration errors with one call carrying the warning count', () => {
+    const record = vi.fn();
+    const { countWarning, filter } = createTranslatedErrorFilter(record);
+    countWarning();
+    countWarning();
+    countWarning();
+    expect(filter(warning(), true)).toBe(false);
+    expect(record).not.toHaveBeenCalled();
+    expect(filter(completed(), true)).toBe(false);
+    expect(record).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledWith(3);
+  });
+
+  it('counts warnings the SDK delivers after the closing error', () => {
+    // Seen in a real browser: beforeSend got Vue's closing error before the addError warnings.
+    const record = vi.fn();
+    const { countWarning, filter } = createTranslatedErrorFilter(record);
+    countWarning();
+    countWarning();
+    expect(filter(completed(), true)).toBe(false);
+    expect(filter(warning(), true)).toBe(false);
+    expect(filter(warning(), true)).toBe(false);
+    expect(record.mock.calls).toEqual([[2]]);
+  });
+
+  it('restarts the count after each closing error, translated or not', () => {
+    const record = vi.fn();
+    const { countWarning, filter } = createTranslatedErrorFilter(record);
+    countWarning();
+    expect(filter(completed(), false)).toBe(true);
+    countWarning();
+    filter(completed(), true);
+    filter(completed(), true);
+    expect(record.mock.calls).toEqual([[1], [0]]);
+  });
+
+  it('keeps and tags other errors on a translated page', () => {
+    const record = vi.fn();
+    const event = otherError();
+    expect(createTranslatedErrorFilter(record).filter(event, true)).toBe(true);
+    expect(event.context).toEqual({ page: 'detail', translated: true });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('leaves untranslated hydration errors as errors, untagged', () => {
+    const record = vi.fn();
+    const { countWarning, filter } = createTranslatedErrorFilter(record);
+    countWarning();
+    const events = [warning(), completed(), otherError()];
+    for (const event of events) expect(filter(event, false)).toBe(true);
+    expect(events.map((event) => event.context?.translated)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('passes non-error events through', () => {
+    const record = vi.fn();
+    const view = { type: 'view', context: {} } as unknown as RumEvent;
+    expect(createTranslatedErrorFilter(record).filter(view, true)).toBe(true);
+    expect(view.context).toEqual({});
   });
 });

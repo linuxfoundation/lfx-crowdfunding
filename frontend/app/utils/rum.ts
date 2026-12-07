@@ -54,6 +54,51 @@ export function isTranslationMismatch(message: string): boolean {
   return TRANSLATION_IN_WARNING.test(message);
 }
 
+/** context.source of the hydration warnings the RUM plugin forwards with addError. */
+export const HYDRATION_WARNING_SOURCE = 'vue-hydration';
+/** Custom action recorded once per translated page load instead of hydration errors. */
+export const TRANSLATED_HYDRATION_ACTION = 'translated_hydration_mismatch';
+// Vue's console.error once hydration finishes with any mismatch.
+const HYDRATION_COMPLETED_MESSAGE = 'Hydration completed but contains mismatches.';
+
+/**
+ * Handles errors on a page a browser translated. Translation rewrites the server-rendered DOM, so
+ * its hydration mismatches are not app bugs: the forwarded warnings are dropped, and Vue's closing
+ * "Hydration completed but contains mismatches." error is replaced by one
+ * onTranslatedHydration(warningCount) call. Any other error on a translated page is kept and
+ * tagged context.translated.
+ *
+ * countWarning is called from the console.warn hook for each hydration warning: the SDK can hand
+ * Vue's closing error to beforeSend before the warnings forwarded with addError, so beforeSend
+ * can't count them. filter is the beforeSend step (`translated` is the caller's check); it
+ * returns false to drop the event.
+ */
+export function createTranslatedErrorFilter(onTranslatedHydration: (warnings: number) => void): {
+  countWarning: () => void;
+  filter: (event: RumEvent, translated: boolean) => boolean;
+} {
+  let warnings = 0;
+  return {
+    countWarning: () => {
+      warnings += 1;
+    },
+    filter: (event, translated) => {
+      if (event.type !== 'error') return true;
+      if (event.error.message.startsWith(HYDRATION_COMPLETED_MESSAGE)) {
+        const count = warnings;
+        warnings = 0;
+        if (!translated) return true;
+        onTranslatedHydration(count);
+        return false;
+      }
+      if (!translated) return true;
+      if (event.context?.source === HYDRATION_WARNING_SOURCE) return false;
+      event.context = { ...event.context, translated: true };
+      return true;
+    },
+  };
+}
+
 const HYDRATION_WARNING_PREFIX = '[Vue warn]: Hydration';
 const MAX_ELEMENT_HTML = 300;
 const REDACTED = '[redacted]';
