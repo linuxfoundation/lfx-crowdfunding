@@ -1685,6 +1685,11 @@ func enrichTransactionsFromDB(ctx context.Context, repo domain.InitiativeReposit
 			// unmatched org or user can't fall back to the person's name.
 			t.DonorName = ""
 			t.DonorUsername = ""
+		} else if maskAnonymous && models.LooksLikeEmail(t.DonorName) {
+			// Public rows never show an email as the name (#513). Done before
+			// branching so every path that keeps the Ledger submitter name, and
+			// the avatar generated from it, is covered.
+			t.DonorName = anonymousName
 		}
 		// A payout's org paid for it; the row shows its payee (#489), so it
 		// takes the person path below.
@@ -1705,10 +1710,6 @@ func enrichTransactionsFromDB(ctx context.Context, repo domain.InitiativeReposit
 			t.DonorName = anonymousName
 			t.DonorLogoURL = anonymousAvatarURL()
 		} else if t.LedgerUserID != "" {
-			if maskAnonymous {
-				// Public rows never show an email as the name (#513).
-				t.DonorName = models.PublicDisplayName(t.DonorName)
-			}
 			if user, ok := users[t.LedgerUserID]; ok {
 				name := user.Name
 				if maskAnonymous {

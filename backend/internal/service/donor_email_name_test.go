@@ -98,10 +98,17 @@ func TestEnrichTransactionsFromDB_HidesEmailNamesOnPublicRows(t *testing.T) {
 		{ID: "email-only", LedgerUserID: "email-only", DonorName: "kim@example.com"},
 		{ID: "no-user", LedgerUserID: "gone", DonorName: "pat@example.com"},
 		{ID: "normal", LedgerUserID: "normal"},
+		// Rows outside the user-ID path still carry the Ledger submitter name.
+		{ID: "unnamed-org", LedgerUserID: "named", LedgerOrgID: "org-gone", DonorName: "pat@example.com"},
+		{ID: "unnamed-org-named-submitter", LedgerOrgID: "org-gone", DonorName: "Pat Doe"},
+		{ID: "no-ids", DonorName: "pat@example.com"},
 	}
 	enrichTransactionsFromDB(context.Background(), repo, nil, txns, true)
 
-	want := map[string]string{"named": "Sam Lee", "email-only": anonymousName, "no-user": anonymousName, "normal": "Alice"}
+	want := map[string]string{
+		"named": "Sam Lee", "email-only": anonymousName, "no-user": anonymousName, "normal": "Alice",
+		"unnamed-org": anonymousName, "unnamed-org-named-submitter": "Pat Doe", "no-ids": anonymousName,
+	}
 	for _, tx := range txns {
 		if tx.DonorName != want[tx.ID] {
 			t.Errorf("%s = %q, want %q", tx.ID, tx.DonorName, want[tx.ID])
@@ -112,10 +119,16 @@ func TestEnrichTransactionsFromDB_HidesEmailNamesOnPublicRows(t *testing.T) {
 
 func TestEnrichTransactionsFromDB_OwnRowsKeepStoredName(t *testing.T) {
 	repo := &mockRepoForEnrich{users: emailNameUsers()}
-	txns := []models.Transaction{{ID: "t1", LedgerUserID: "email-only"}}
+	txns := []models.Transaction{
+		{ID: "t1", LedgerUserID: "email-only"},
+		{ID: "t2", LedgerOrgID: "org-gone", DonorName: "pat@example.com"},
+	}
 	enrichTransactionsFromDB(context.Background(), repo, nil, txns, false)
 	if txns[0].DonorName != "kim@example.com" {
 		t.Errorf("own row = %q, want the donor's stored name", txns[0].DonorName)
+	}
+	if txns[1].DonorName != "pat@example.com" {
+		t.Errorf("own org row = %q, want the submitter name", txns[1].DonorName)
 	}
 }
 
