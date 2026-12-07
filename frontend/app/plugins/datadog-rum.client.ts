@@ -4,9 +4,9 @@
 // Initialises Datadog Real User Monitoring (client-only).
 // Skips init gracefully when credentials are not configured (e.g. local dev).
 import { datadogRum } from '@datadog/browser-rum';
-import { useRuntimeConfig } from 'nuxt/app';
+import { onNuxtReady, useRuntimeConfig } from 'nuxt/app';
 import {
-  createTranslatedErrorFilter,
+  filterTranslatedError,
   HYDRATION_WARNING_SOURCE,
   hydrationWarningMessage,
   isInjectedEvalCspReport,
@@ -31,11 +31,7 @@ export default defineNuxtPlugin(() => {
   // Set once a hydration warning shows translator markup, so the generic "Hydration completed
   // but contains mismatches." error Vue logs right after is treated as translated too.
   let translationMismatchSeen = false;
-  // Translated hydration mismatches become one custom action per page load, not errors.
-  // Deferred so the SDK isn't re-entered from inside beforeSend.
-  const translatedErrors = createTranslatedErrorFilter((warnings) =>
-    setTimeout(() => datadogRum.addAction(TRANSLATED_HYDRATION_ACTION, { warnings })),
-  );
+  let hydrationWarnings = 0;
 
   datadogRum.init({
     applicationId,
@@ -62,7 +58,7 @@ export default defineNuxtPlugin(() => {
       const translated =
         event.type === 'error' &&
         (translationMismatchSeen || isTranslatedPage(document.documentElement));
-      return translatedErrors.filter(event, translated);
+      return filterTranslatedError(event, translated);
     },
   });
 
@@ -73,9 +69,19 @@ export default defineNuxtPlugin(() => {
     const message = hydrationWarningMessage(args);
     if (message) {
       if (isTranslationMismatch(message)) translationMismatchSeen = true;
-      translatedErrors.countWarning();
+      hydrationWarnings += 1;
       datadogRum.addError(new Error(message), { source: HYDRATION_WARNING_SOURCE });
     }
     warn(...args);
   };
+
+  // Translated hydration mismatches become one custom action per page load, not errors.
+  // Decided here, after hydration: Vue logs its mismatch error at the first mismatch and the SDK
+  // can run beforeSend in any order, so the count is only final once hydration is done.
+  onNuxtReady(() => {
+    if (!hydrationWarnings) return;
+    if (translationMismatchSeen || isTranslatedPage(document.documentElement)) {
+      datadogRum.addAction(TRANSLATED_HYDRATION_ACTION, { warnings: hydrationWarnings });
+    }
+  });
 });

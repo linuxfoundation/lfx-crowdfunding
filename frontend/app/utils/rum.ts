@@ -58,45 +58,31 @@ export function isTranslationMismatch(message: string): boolean {
 export const HYDRATION_WARNING_SOURCE = 'vue-hydration';
 /** Custom action recorded once per translated page load instead of hydration errors. */
 export const TRANSLATED_HYDRATION_ACTION = 'translated_hydration_mismatch';
-// Vue's console.error once hydration finishes with any mismatch.
-const HYDRATION_COMPLETED_MESSAGE = 'Hydration completed but contains mismatches.';
+// Vue's console.error for a hydration mismatch. Despite the wording, Vue logs it once, right after
+// the FIRST mismatch warning, not when hydration ends.
+const HYDRATION_MISMATCH_ERROR = 'Hydration completed but contains mismatches.';
+
+/** True for the RUM errors a hydration mismatch produces: forwarded warnings and Vue's error. */
+export function isHydrationMismatchError(event: RumEvent): boolean {
+  return (
+    event.type === 'error' &&
+    (event.context?.source === HYDRATION_WARNING_SOURCE ||
+      event.error.message.startsWith(HYDRATION_MISMATCH_ERROR))
+  );
+}
 
 /**
- * Handles errors on a page a browser translated. Translation rewrites the server-rendered DOM, so
- * its hydration mismatches are not app bugs: the forwarded warnings are dropped, and Vue's closing
- * "Hydration completed but contains mismatches." error is replaced by one
- * onTranslatedHydration(warningCount) call. Any other error on a translated page is kept and
- * tagged context.translated.
- *
- * countWarning is called from the console.warn hook for each hydration warning: the SDK can hand
- * Vue's closing error to beforeSend before the warnings forwarded with addError, so beforeSend
- * can't count them. filter is the beforeSend step (`translated` is the caller's check); it
- * returns false to drop the event.
+ * beforeSend step for errors on a page a browser translated (`translated` is the caller's
+ * check). Translation rewrites the server-rendered DOM, so its hydration mismatches are not app
+ * bugs and are dropped; the plugin records them as one TRANSLATED_HYDRATION_ACTION once hydration
+ * has finished. Any other error on a translated page is kept and tagged context.translated.
+ * Returns false to drop the event.
  */
-export function createTranslatedErrorFilter(onTranslatedHydration: (warnings: number) => void): {
-  countWarning: () => void;
-  filter: (event: RumEvent, translated: boolean) => boolean;
-} {
-  let warnings = 0;
-  return {
-    countWarning: () => {
-      warnings += 1;
-    },
-    filter: (event, translated) => {
-      if (event.type !== 'error') return true;
-      if (event.error.message.startsWith(HYDRATION_COMPLETED_MESSAGE)) {
-        const count = warnings;
-        warnings = 0;
-        if (!translated) return true;
-        onTranslatedHydration(count);
-        return false;
-      }
-      if (!translated) return true;
-      if (event.context?.source === HYDRATION_WARNING_SOURCE) return false;
-      event.context = { ...event.context, translated: true };
-      return true;
-    },
-  };
+export function filterTranslatedError(event: RumEvent, translated: boolean): boolean {
+  if (event.type !== 'error' || !translated) return true;
+  if (isHydrationMismatchError(event)) return false;
+  event.context = { ...event.context, translated: true };
+  return true;
 }
 
 const HYDRATION_WARNING_PREFIX = '[Vue warn]: Hydration';
