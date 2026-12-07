@@ -11,7 +11,7 @@ overrides:
   # crashes on it (options.hostname.toLowerCase is not a function).
   "@nuxt/cli": ">=4.0.3"
   "@tiptap/core": ">=3.30.4"
-  dompurify: ">=3.4.17"
+  dompurify: ">=3.5.0 <4"
   immutable: ">=5.1.8"
   svgo: ">=4.1.0"
   undici: "7.30.1"
