@@ -4,12 +4,15 @@
 // Initialises Datadog Real User Monitoring (client-only).
 // Skips init gracefully when credentials are not configured (e.g. local dev).
 import { datadogRum } from '@datadog/browser-rum';
-import { useRuntimeConfig } from 'nuxt/app';
+import { onNuxtReady, useRuntimeConfig } from 'nuxt/app';
 import {
+  filterTranslatedError,
+  HYDRATION_WARNING_SOURCE,
   hydrationWarningMessage,
   isInjectedEvalCspReport,
   isTranslatedPage,
   isTranslationMismatch,
+  TRANSLATED_HYDRATION_ACTION,
 } from '~/utils/rum';
 
 export default defineNuxtPlugin(() => {
@@ -26,8 +29,9 @@ export default defineNuxtPlugin(() => {
   }
 
   // Set once a hydration warning shows translator markup, so the generic "Hydration completed
-  // but contains mismatches." error Vue logs right after is tagged too.
+  // but contains mismatches." error Vue logs right after is treated as translated too.
   let translationMismatchSeen = false;
+  let hydrationWarnings = 0;
 
   datadogRum.init({
     applicationId,
@@ -48,15 +52,13 @@ export default defineNuxtPlugin(() => {
     beforeSend: (event) => {
       // The CSP report-uri still sends these to Datadog Logs.
       if (isInjectedEvalCspReport(event)) return false;
-      // Browser translation rewrites the DOM, which shows up as hydration mismatches; tag
-      // these errors so queries can exclude them (-@context.translated:true).
-      if (
+      // Browser translation rewrites the DOM, which shows up as hydration mismatches. Those are
+      // recorded as a custom action; other errors on a translated page are tagged
+      // (-@context.translated:true excludes them).
+      const translated =
         event.type === 'error' &&
-        (translationMismatchSeen || isTranslatedPage(document.documentElement))
-      ) {
-        event.context = { ...event.context, translated: true };
-      }
-      return true;
+        (translationMismatchSeen || isTranslatedPage(document.documentElement));
+      return filterTranslatedError(event, translated);
     },
   });
 
@@ -67,8 +69,19 @@ export default defineNuxtPlugin(() => {
     const message = hydrationWarningMessage(args);
     if (message) {
       if (isTranslationMismatch(message)) translationMismatchSeen = true;
-      datadogRum.addError(new Error(message), { source: 'vue-hydration' });
+      hydrationWarnings += 1;
+      datadogRum.addError(new Error(message), { source: HYDRATION_WARNING_SOURCE });
     }
     warn(...args);
   };
+
+  // Translated hydration mismatches become one custom action per page load, not errors.
+  // Decided here, after hydration: Vue logs its mismatch error at the first mismatch and the SDK
+  // can run beforeSend in any order, so the count is only final once hydration is done.
+  onNuxtReady(() => {
+    if (!hydrationWarnings) return;
+    if (translationMismatchSeen || isTranslatedPage(document.documentElement)) {
+      datadogRum.addAction(TRANSLATED_HYDRATION_ACTION, { warnings: hydrationWarnings });
+    }
+  });
 });

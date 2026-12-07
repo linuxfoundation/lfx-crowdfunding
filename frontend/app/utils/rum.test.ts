@@ -4,9 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import type { RumEvent } from '@datadog/browser-rum';
 import {
+  filterTranslatedError,
+  HYDRATION_WARNING_SOURCE,
   hydrationWarningMessage,
   isInjectedEvalCspReport,
   isTranslatedPage,
+  isHydrationMismatchError,
   isTranslationMismatch,
 } from './rum';
 
@@ -207,5 +210,61 @@ describe('isTranslationMismatch', () => {
       false,
     );
     expect(isTranslationMismatch(nodeMismatch({ nodeName: '#text' }))).toBe(false);
+  });
+});
+
+describe('filterTranslatedError', () => {
+  const warning = () =>
+    ({
+      type: 'error',
+      error: { source: 'custom', message: '[Vue warn]: Hydration node mismatch: ...' },
+      context: { source: HYDRATION_WARNING_SOURCE },
+    }) as unknown as RumEvent;
+  const mismatchError = () =>
+    ({
+      type: 'error',
+      error: { source: 'console', message: 'Hydration completed but contains mismatches.' },
+    }) as unknown as RumEvent;
+  const otherError = () =>
+    ({
+      type: 'error',
+      error: { source: 'source', message: 'TypeError: x is undefined' },
+      context: { page: 'detail' },
+    }) as unknown as RumEvent;
+
+  it('recognises both hydration errors and nothing else', () => {
+    expect(isHydrationMismatchError(warning())).toBe(true);
+    expect(isHydrationMismatchError(mismatchError())).toBe(true);
+    expect(isHydrationMismatchError(otherError())).toBe(false);
+    expect(isHydrationMismatchError({ type: 'view' } as unknown as RumEvent)).toBe(false);
+  });
+
+  it('drops hydration errors on a translated page, in any order', () => {
+    // Vue logs its mismatch error after the first warning, so warnings also arrive after it.
+    for (const event of [warning(), mismatchError(), warning(), warning()]) {
+      expect(filterTranslatedError(event, true)).toBe(false);
+    }
+  });
+
+  it('keeps and tags other errors on a translated page', () => {
+    const event = otherError();
+    expect(filterTranslatedError(event, true)).toBe(true);
+    expect(event.context).toEqual({ page: 'detail', translated: true });
+  });
+
+  it('leaves errors on an untranslated page as they are', () => {
+    const events = [warning(), mismatchError(), otherError()];
+    for (const event of events) expect(filterTranslatedError(event, false)).toBe(true);
+    expect(events.map((event) => event.context?.translated)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('passes non-error events through', () => {
+    const view = { type: 'view', context: {} } as unknown as RumEvent;
+    expect(filterTranslatedError(view, true)).toBe(true);
+    expect(view.context).toEqual({});
   });
 });

@@ -54,6 +54,37 @@ export function isTranslationMismatch(message: string): boolean {
   return TRANSLATION_IN_WARNING.test(message);
 }
 
+/** context.source of the hydration warnings the RUM plugin forwards with addError. */
+export const HYDRATION_WARNING_SOURCE = 'vue-hydration';
+/** Custom action recorded once per translated page load instead of hydration errors. */
+export const TRANSLATED_HYDRATION_ACTION = 'translated_hydration_mismatch';
+// Vue's console.error for a hydration mismatch. Despite the wording, Vue logs it once, right after
+// the FIRST mismatch warning, not when hydration ends.
+const HYDRATION_MISMATCH_ERROR = 'Hydration completed but contains mismatches.';
+
+/** True for the RUM errors a hydration mismatch produces: forwarded warnings and Vue's error. */
+export function isHydrationMismatchError(event: RumEvent): boolean {
+  return (
+    event.type === 'error' &&
+    (event.context?.source === HYDRATION_WARNING_SOURCE ||
+      event.error.message.startsWith(HYDRATION_MISMATCH_ERROR))
+  );
+}
+
+/**
+ * beforeSend step for errors on a page a browser translated (`translated` is the caller's
+ * check). Translation rewrites the server-rendered DOM, so its hydration mismatches are not app
+ * bugs and are dropped; the plugin records them as one TRANSLATED_HYDRATION_ACTION once hydration
+ * has finished. Any other error on a translated page is kept and tagged context.translated.
+ * Returns false to drop the event.
+ */
+export function filterTranslatedError(event: RumEvent, translated: boolean): boolean {
+  if (event.type !== 'error' || !translated) return true;
+  if (isHydrationMismatchError(event)) return false;
+  event.context = { ...event.context, translated: true };
+  return true;
+}
+
 const HYDRATION_WARNING_PREFIX = '[Vue warn]: Hydration';
 const MAX_ELEMENT_HTML = 300;
 const REDACTED = '[redacted]';
