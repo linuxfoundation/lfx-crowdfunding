@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
   <NuxtLink
     :to="`/initiatives/${initiative.slug}`"
     class="flex flex-col justify-between border border-neutral-200 rounded-2xl p-6 h-full min-h-[400px] transition-shadow duration-200 hover:shadow-lg"
-    :style="{ backgroundImage: typeConfig.gradient }"
+    :class="typeConfig.gradientClass"
   >
     <!-- Top section -->
     <div class="flex flex-col gap-6 w-full">

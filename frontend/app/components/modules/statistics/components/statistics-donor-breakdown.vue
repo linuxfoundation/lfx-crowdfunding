@@ -40,7 +40,7 @@ SPDX-License-Identifier: MIT
           <!-- Two-segment bar -->
           <lfx-progress-bar
             :values="[orgPercent, indPercent]"
-            :colors="['#002741', '#009aff']"
+            :color-classes="['bg-accent-900', 'bg-accent-500']"
             :hide-empty="true"
           />
 

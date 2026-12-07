@@ -11,7 +11,7 @@ SPDX-License-Identifier: MIT
         :key="card.id"
         :to="card.href"
         class="flex flex-col justify-between h-80 p-6 rounded-2xl border border-neutral-200 no-underline transition-shadow duration-200 hover:shadow-lg"
-        :style="{ backgroundImage: card.gradient }"
+        :class="card.gradientClass"
       >
         <!-- Top row: label + chevron -->
         <div class="flex items-center justify-between">
