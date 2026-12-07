@@ -24,7 +24,7 @@ const (
 	donorTypeOrganization = "organization"
 	donorTypeIndividual   = "individual"
 	unknownOrgName        = "Unknown Organization"
-	anonymousName         = "Anonymous"
+	anonymousName         = models.AnonymousDonorName
 )
 
 // StatisticsService provides platform-wide aggregate data.
@@ -149,7 +149,8 @@ func (s *StatisticsService) GetPlatformDetails(ctx context.Context, topLimit int
 			entry.Name = anonymousName
 			entry.AvatarURL = anonymousAvatarURL()
 		} else if user, ok := users[u.ID]; ok {
-			entry.Name = user.Name
+			// Never show an email as the name (#513).
+			entry.Name = cmp.Or(user.PublicName(), anonymousName)
 			entry.AvatarURL = user.AvatarURL
 		} else {
 			entry.Name = anonymousName
@@ -337,7 +338,7 @@ func (s *StatisticsService) GetRecentDonations(ctx context.Context) (*models.Rec
 			entry.DonorType = donorTypeOrganization
 			entry.DonorAvatarURL = logos[d.OrganizationID]
 			if !hide {
-				entry.DonorName = d.SubmitterName
+				entry.DonorName = models.PublicDisplayName(d.SubmitterName)
 			}
 		} else {
 			entry.DonorType = donorTypeIndividual
@@ -345,10 +346,11 @@ func (s *StatisticsService) GetRecentDonations(ctx context.Context) (*models.Rec
 				entry.DonorName = anonymousName
 				entry.DonorAvatarURL = anonymousAvatarURL()
 			} else if user, ok := users[d.UserID]; ok {
-				entry.DonorName = user.Name
+				// Never show an email as the name (#513).
+				entry.DonorName = user.PublicName()
 				entry.DonorAvatarURL = user.AvatarURL
 			} else {
-				entry.DonorName = d.SubmitterName
+				entry.DonorName = models.PublicDisplayName(d.SubmitterName)
 			}
 		}
 		if entry.DonorName == "" {

@@ -5,6 +5,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -168,7 +169,8 @@ func projectDonationSummaries(ctx context.Context, repo domain.InitiativeReposit
 				s.DonorName = anonymousName
 				s.DonorAvatarURL = anonymousAvatarURL()
 			} else if user, ok := users[d.UserID]; ok {
-				s.DonorName = user.Name
+				// Never show an email as the name (#513).
+				s.DonorName = cmp.Or(user.PublicName(), anonymousName)
 				s.DonorAvatarURL = user.AvatarURL
 			}
 		}

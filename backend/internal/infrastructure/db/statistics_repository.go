@@ -159,7 +159,7 @@ func (r *StatisticsRepository) GetUsersByLegacyIDs(ctx context.Context, legacyID
 		return result, nil
 	}
 
-	const q = `SELECT legacy_user_id, name, avatar_url FROM users WHERE legacy_user_id = ANY($1)`
+	const q = `SELECT legacy_user_id, name, given_name, family_name, avatar_url FROM users WHERE legacy_user_id = ANY($1)`
 	rows, err := r.pool.Query(ctx, q, legacyIDs)
 	if err != nil {
 		span.RecordError(err)
@@ -169,12 +169,14 @@ func (r *StatisticsRepository) GetUsersByLegacyIDs(ctx context.Context, legacyID
 
 	for rows.Next() {
 		var (
-			u         models.User
-			legacyID  *string
-			name      *string
-			avatarURL *string
+			u          models.User
+			legacyID   *string
+			name       *string
+			givenName  *string
+			familyName *string
+			avatarURL  *string
 		)
-		if err := rows.Scan(&legacyID, &name, &avatarURL); err != nil {
+		if err := rows.Scan(&legacyID, &name, &givenName, &familyName, &avatarURL); err != nil {
 			span.RecordError(err)
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
@@ -183,6 +185,12 @@ func (r *StatisticsRepository) GetUsersByLegacyIDs(ctx context.Context, legacyID
 		}
 		if name != nil {
 			u.Name = *name
+		}
+		if givenName != nil {
+			u.GivenName = *givenName
+		}
+		if familyName != nil {
+			u.FamilyName = *familyName
 		}
 		if avatarURL != nil {
 			u.AvatarURL = *avatarURL

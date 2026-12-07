@@ -221,16 +221,21 @@ func flattenSponsors(list models.LedgerSponsorList, hidden func(ledgerUserID str
 		if u.Total <= 0 {
 			continue
 		}
-		avatarURL := u.AvatarURL
-		if avatarURL == "" {
-			avatarURL = generatedAvatarURL(u.ID, u.Name)
-		}
 		if hidden != nil && hidden(u.ID) {
 			sponsors = append(sponsors, models.Sponsor{Name: anonymousName, AvatarURL: anonymousAvatarURL(), TotalCents: u.Total})
 			continue
 		}
+		// A cache row written before #513 can still hold an email as the name.
+		name := u.Name
+		if models.LooksLikeEmail(name) {
+			name = anonymousName
+		}
+		avatarURL := u.AvatarURL
+		if avatarURL == "" {
+			avatarURL = generatedAvatarURL(u.ID, name)
+		}
 		// ID is omitted: for individuals it is the donor's Auth0 subject.
-		sponsors = append(sponsors, models.Sponsor{Name: u.Name, AvatarURL: avatarURL, TotalCents: u.Total})
+		sponsors = append(sponsors, models.Sponsor{Name: name, AvatarURL: avatarURL, TotalCents: u.Total})
 	}
 	slices.SortFunc(sponsors, func(a, b models.Sponsor) int {
 		return cmp.Compare(b.TotalCents, a.TotalCents) // descending
@@ -1680,6 +1685,11 @@ func enrichTransactionsFromDB(ctx context.Context, repo domain.InitiativeReposit
 			// unmatched org or user can't fall back to the person's name.
 			t.DonorName = ""
 			t.DonorUsername = ""
+		} else if maskAnonymous && models.LooksLikeEmail(t.DonorName) {
+			// Public rows never show an email as the name (#513). Done before
+			// branching so every path that keeps the Ledger submitter name, and
+			// the avatar generated from it, is covered.
+			t.DonorName = anonymousName
 		}
 		// A payout's org paid for it; the row shows its payee (#489), so it
 		// takes the person path below.
@@ -1701,8 +1711,12 @@ func enrichTransactionsFromDB(ctx context.Context, repo domain.InitiativeReposit
 			t.DonorLogoURL = anonymousAvatarURL()
 		} else if t.LedgerUserID != "" {
 			if user, ok := users[t.LedgerUserID]; ok {
-				if user.Name != "" {
-					t.DonorName = user.Name
+				name := user.Name
+				if maskAnonymous {
+					name = user.PublicName()
+				}
+				if name != "" {
+					t.DonorName = name
 				}
 				t.DonorLogoURL = user.AvatarURL
 			}

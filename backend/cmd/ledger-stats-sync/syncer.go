@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -282,7 +283,8 @@ func enrichSponsors(
 		}
 		entry := models.LedgerSponsorUser{ID: s.ID, Total: s.Total}
 		if user, ok := userMap[s.ID]; ok {
-			entry.Name = user.Name
+			// The cache is public: never store an email as the name (#513).
+			entry.Name = cmp.Or(user.PublicName(), models.AnonymousDonorName)
 			entry.AvatarURL = user.AvatarURL
 		}
 		individuals = append(individuals, entry)
