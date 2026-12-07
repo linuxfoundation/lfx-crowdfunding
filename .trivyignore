@@ -54,7 +54,12 @@ CVE-2026-93753
 # CVE-2026-137196 (glob ignore patterns skip the braceExpandMax limit) and
 # CVE-2026-140006 (minimatch.escape() output mismatch) are the same case: fixed
 # only in glob 14 / minimatch 11, reached only by the same build/lint tooling.
+# CVE-2026-144291 (glob, published after the above) is the same case again:
+# fixed only in glob 14.0.6; the flagged copies are glob 13 (@vercel/nft) and
+# glob 7 (replace-in-file via tailwind-config-viewer), both dev/build tooling
+# run on developer-controlled patterns.
 CVE-2026-118773
 CVE-2026-118764
 CVE-2026-137196
 CVE-2026-140006
+CVE-2026-144291
