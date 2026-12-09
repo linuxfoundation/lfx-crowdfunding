@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,8 +46,13 @@ type TransactionFilter struct {
 	TxnCategory      string // Ledger txnCategory filter; empty = all categories
 	UserID           string // Auth0 subject (legacy_user_id) — empty = all users
 	SubscriptionOnly bool   // when true, appends subscriptionOnly=true to filter recurring charges only
-	Limit            int    // page size; 0 defaults to 10
-	Offset           int    // number of records to skip; negative treated as 0
+	SourceType       string // Ledger source_type (e.g. "stripe") — empty = all sources
+	// StartDate and EndDate bound txn_date (inclusive). A zero StartDate means all time;
+	// a zero EndDate means no upper bound. Used by ledger-reconcile (#519).
+	StartDate time.Time
+	EndDate   time.Time
+	Limit     int // page size; 0 defaults to 10
+	Offset    int // number of records to skip; negative treated as 0
 }
 
 // LedgerClient is the interface consumed by the service layer and the
@@ -219,6 +225,15 @@ func (c *ledgerHTTPClient) GetTransactions(ctx context.Context, filter Transacti
 	q := url.Values{}
 	q.Set("projectID", filter.ProjectID)
 	q.Set("startDate", "0")
+	if !filter.StartDate.IsZero() {
+		q.Set("startDate", strconv.FormatInt(filter.StartDate.Unix(), 10))
+	}
+	if !filter.EndDate.IsZero() {
+		q.Set("endDate", strconv.FormatInt(filter.EndDate.Unix(), 10))
+	}
+	if filter.SourceType != "" {
+		q.Set("sourceType", filter.SourceType)
+	}
 	q.Set("perPage", fmt.Sprintf("%d", limit))
 	q.Set("page", fmt.Sprintf("%d", page))
 	if filter.TxnType != "" {

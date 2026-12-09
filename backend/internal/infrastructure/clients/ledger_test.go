@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -265,5 +266,40 @@ func TestLedgerFindOfflineAdjustment_PagesAllTypes(t *testing.T) {
 	}
 	if txn == nil || txn.Type != "return" || txn.AmountCents != -150000 {
 		t.Fatalf("txn = %+v", txn)
+	}
+}
+
+func TestLedgerGetTransactions_SourceTypeAndDateRange(t *testing.T) {
+	t.Parallel()
+
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"transactions": []}`))
+	}))
+	defer srv.Close()
+
+	client := NewLedgerClient(LedgerConfig{BaseURL: srv.URL, APIKey: "test", Timeout: 2 * time.Second})
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := client.GetTransactions(context.Background(), TransactionFilter{
+		SourceType: "stripe", StartDate: start, EndDate: end, Limit: 100,
+	}); err != nil {
+		t.Fatalf("GetTransactions error: %v", err)
+	}
+	if got.Get("sourceType") != "stripe" {
+		t.Errorf("sourceType = %q, want stripe", got.Get("sourceType"))
+	}
+	if got.Get("startDate") != "1793491200" || got.Get("endDate") != "1796083200" {
+		t.Errorf("startDate/endDate = %q/%q, want 1793491200/1796083200", got.Get("startDate"), got.Get("endDate"))
+	}
+
+	// Without them the request is unchanged: all-time, no upper bound, no source filter.
+	if _, err := client.GetTransactions(context.Background(), TransactionFilter{ProjectID: "p"}); err != nil {
+		t.Fatalf("GetTransactions error: %v", err)
+	}
+	if got.Get("startDate") != "0" || got.Has("endDate") || got.Has("sourceType") {
+		t.Errorf("default query = %v, want startDate=0 and no endDate/sourceType", got)
 	}
 }

@@ -294,6 +294,29 @@ b2bOrgBackfillCronJob:
   failedJobsHistoryLimit: 1
   concurrencyPolicy: Forbid
 
+# ── CronJob: ledger-reconcile ─────────────────────────────────────────────────
+# Daily read-only check that Stripe, the CF database and the Ledger agree
+# (lfx-crowdfunding#519). Logs one line per finding and a summary; Datadog
+# monitors alert #lfx-crowdfunding-alerts (backend/docs/ledger-reconcile.md).
+# Needs STRIPE_SECRET_KEY, LEDGER_BASE_URL and LEDGER_API_KEY from the backend secret/config.
+ledgerReconcileCronJob:
+  enabled: false
+  schedule: "30 6 * * *"    # daily at 06:30 UTC
+  image:
+    # Defaults to same repository and tag as the main API image.
+    repository: ""
+    tag: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  concurrencyPolicy: Forbid
+
 # ── CronJob: ledger-stats-sync ────────────────────────────────────────────────
 # Runs hourly to sync financial data from the ledger service into initiative_ledger_stats.
 # ── DB migration Job (pre-install/pre-upgrade Helm hook) ─────────────────────
