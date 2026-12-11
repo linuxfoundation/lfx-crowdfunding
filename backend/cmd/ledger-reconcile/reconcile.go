@@ -226,7 +226,10 @@ func (r *reconciler) addRows(rows []LedgerRow) []int {
 func (r *reconciler) fetchRows(ctx context.Context, ids ...string) ([]int, error) {
 	var idx []int
 	for _, id := range ids {
-		if id == "" || r.fetched[id] {
+		if id == "" { // a missing ID must not match rows whose source_txn_id is empty
+			continue
+		}
+		if r.fetched[id] {
 			idx = append(idx, r.byID[id]...)
 			continue
 		}
@@ -240,14 +243,15 @@ func (r *reconciler) fetchRows(ctx context.Context, ids ...string) ([]int, error
 	return idx, nil
 }
 
-// indexCharge maps key to c, but never replaces a succeeded charge with one that
-// isn't: retry attempts share a payment intent, and Stripe lists newest first,
-// so an older failed attempt would otherwise hide the successful one.
-func (r *reconciler) indexCharge(key string, c *Charge) {
-	if prev, ok := r.chargeBy[key]; ok && prev.Status == "succeeded" && c.Status != "succeeded" {
-		return
+// indexCharge maps the charge's ID, and its payment intent only when the charge
+// succeeded. Retry attempts share a payment intent and the successful one can be
+// outside the listed range, so a failed attempt must never stand for the intent:
+// an unlisted intent goes through the Stripe lookups instead.
+func (r *reconciler) indexCharge(c *Charge) {
+	r.chargeBy[c.ID] = c
+	if c.PaymentIntentID != "" && c.Status == "succeeded" {
+		r.chargeBy[c.PaymentIntentID] = c
 	}
-	r.chargeBy[key] = c
 }
 
 func (r *reconciler) inWindow(t time.Time) bool {
@@ -290,10 +294,7 @@ func (r *reconciler) charges(ctx context.Context) error {
 	r.chargeBy = map[string]*Charge{}
 	for i := range r.in.Charges {
 		c := &r.in.Charges[i]
-		r.indexCharge(c.ID, c)
-		if c.PaymentIntentID != "" {
-			r.indexCharge(c.PaymentIntentID, c)
-		}
+		r.indexCharge(c)
 	}
 	for i := range r.in.Charges {
 		c := &r.in.Charges[i]
@@ -490,10 +491,15 @@ func (r *reconciler) cardDonation(ctx context.Context, d CFDonation) error {
 			return fmt.Errorf("charge %s: %w", d.StripeChargeID, err)
 		}
 	}
-	if c == nil && d.StripePaymentIntentID != "" {
-		var err error
-		if c, err = r.look.ChargeForPaymentIntent(ctx, d.StripePaymentIntentID); err != nil {
+	// The stored charge can be a failed attempt whose retry succeeded later (or
+	// outside the listed range): the payment intent's latest charge decides.
+	if (c == nil || c.Status != "succeeded") && d.StripePaymentIntentID != "" {
+		pc, err := r.look.ChargeForPaymentIntent(ctx, d.StripePaymentIntentID)
+		if err != nil {
 			return fmt.Errorf("charge for %s: %w", d.StripePaymentIntentID, err)
+		}
+		if pc != nil && (c == nil || pc.Status == "succeeded") {
+			c = pc
 		}
 	}
 	if c == nil || c.Status != "succeeded" {

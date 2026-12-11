@@ -390,6 +390,41 @@ func TestReconcile_InvoiceLabelledAndOrphanedDonations(t *testing.T) {
 	}
 }
 
+func TestReconcile_EmptyIDsDontMatchEmptyLedgerKeys(t *testing.T) {
+	// A Ledger row with an empty source_txn_id must not count as the row of a
+	// charge without a payment intent, or of a donation with only one Stripe ID.
+	look := &fakeLookups{piCharges: map[string]*Charge{"pi_d": {ID: "ch_d", PaymentIntentID: "pi_d", Status: "succeeded"}}}
+	in := Input{
+		Charges:    []Charge{charge("ch_1", "", 500)},
+		LedgerRows: []LedgerRow{row("t0", "", "p1", 500)},
+		Donations: []CFDonation{{ID: "d1", InitiativeID: "p1", PaymentMethod: "stripe", Status: "succeeded",
+			AmountCents: 700, StripePaymentIntentID: "pi_d", CreatedOn: inWin}},
+	}
+	fs, s := reconcile(t, in, look)
+	wantTypes(t, fs, "cf_missing_in_ledger:pi_d", "missing_in_ledger:ch_1")
+	if s.ChargesMatched != 0 {
+		t.Fatalf("summary = %+v", s)
+	}
+}
+
+func TestReconcile_RetrySucceededAfterTheWindow(t *testing.T) {
+	// Only the failed attempt is listed; the successful retry came after WindowEnd.
+	failed := charge("ch_fail", "pi_x", 500)
+	failed.Status = "failed"
+	look := &fakeLookups{
+		piCharges:    map[string]*Charge{"pi_x": {ID: "ch_ok", PaymentIntentID: "pi_x", Status: "succeeded"}},
+		piForInvoice: map[string]string{"in_x": "pi_x"},
+	}
+	in := Input{
+		Charges:    []Charge{failed},
+		LedgerRows: []LedgerRow{row("t1", "pi_x", "p1", 500), row("t2", "in_x", "p2", 500)},
+		Donations: []CFDonation{{ID: "d1", InitiativeID: "p1", PaymentMethod: "stripe", Status: "succeeded",
+			AmountCents: 500, StripeChargeID: "ch_fail", StripePaymentIntentID: "pi_x", CreatedOn: inWin}},
+	}
+	fs, _ := reconcile(t, in, look)
+	wantTypes(t, fs) // no orphan for pi_x or in_x, no cf_not_succeeded_in_stripe
+}
+
 func TestReconcile_LedgerLookupErrorFailsTheRun(t *testing.T) {
 	look := &fakeLookups{err: errors.New("ledger down")}
 	// Matched by nothing in the bulk list and no payment intent: only the Ledger lookup runs.
