@@ -93,6 +93,12 @@ type Lookups interface {
 	PaymentIntentForInvoice(ctx context.Context, invoice string) (string, error)
 	// Charge fetches one charge (nil if it doesn't exist).
 	Charge(ctx context.Context, id string) (*Charge, error)
+	// ChargeForPaymentIntent fetches a payment intent's latest charge (nil if the
+	// intent doesn't exist or was never charged).
+	ChargeForPaymentIntent(ctx context.Context, pi string) (*Charge, error)
+	// LedgerRowsBySourceTxnID returns the Ledger stripe rows with this
+	// source_txn_id, whatever their date.
+	LedgerRowsBySourceTxnID(ctx context.Context, id string) ([]LedgerRow, error)
 	// OfflineCredit / OfflineAdjustment find CF's offline Ledger rows by reference (nil if absent).
 	OfflineCredit(ctx context.Context, initiativeID, sourceTxnID string) (*LedgerRow, error)
 	OfflineAdjustment(ctx context.Context, initiativeID, sourceTxnID string) (*LedgerRow, error)
@@ -143,10 +149,10 @@ const stuckPendingAfter = time.Hour
 // Reconcile compares the sources and returns findings sorted by type and ID.
 // An error means a lookup failed and the run is incomplete.
 func Reconcile(ctx context.Context, in Input, look Lookups) ([]Finding, Summary, error) {
-	r := &reconciler{in: in, look: look, byID: map[string][]int{}, matched: map[int]bool{}}
-	for i, row := range in.LedgerRows {
-		r.byID[row.SourceTxnID] = append(r.byID[row.SourceTxnID], i)
-	}
+	r := &reconciler{in: in, look: look, byID: map[string][]int{}, matched: map[int]bool{},
+		haveTxn: map[string]bool{}, fetched: map[string]bool{}}
+	r.in.LedgerRows = nil
+	r.addRows(in.LedgerRows)
 	if err := r.charges(ctx); err != nil {
 		return nil, Summary{}, err
 	}
@@ -185,8 +191,63 @@ type reconciler struct {
 	byID     map[string][]int // Ledger source_txn_id → row indexes
 	matched  map[int]bool     // Ledger rows accounted for by a charge
 	chargeBy map[string]*Charge
+	haveTxn  map[string]bool // Ledger txn IDs already in in.LedgerRows
+	fetched  map[string]bool // source_txn_ids already looked up without a date range
 	findings []Finding
 	summary  Summary
+}
+
+// addRows appends Ledger rows not seen yet and returns their indexes plus the
+// indexes of any that were already there.
+func (r *reconciler) addRows(rows []LedgerRow) []int {
+	var idx []int
+	for _, row := range rows {
+		if r.haveTxn[row.TxnID] {
+			for _, k := range r.byID[row.SourceTxnID] {
+				if r.in.LedgerRows[k].TxnID == row.TxnID {
+					idx = append(idx, k)
+				}
+			}
+			continue
+		}
+		r.haveTxn[row.TxnID] = true
+		k := len(r.in.LedgerRows)
+		r.in.LedgerRows = append(r.in.LedgerRows, row)
+		r.byID[row.SourceTxnID] = append(r.byID[row.SourceTxnID], k)
+		idx = append(idx, k)
+	}
+	return idx
+}
+
+// fetchRows looks the IDs up in the Ledger without a date range. The bulk list
+// only covers the padded window, but a Ledger row can be dated further away:
+// CF dates it with the payment intent's creation, and an intent can be
+// confirmed or retried days later.
+func (r *reconciler) fetchRows(ctx context.Context, ids ...string) ([]int, error) {
+	var idx []int
+	for _, id := range ids {
+		if id == "" || r.fetched[id] {
+			idx = append(idx, r.byID[id]...)
+			continue
+		}
+		r.fetched[id] = true
+		rows, err := r.look.LedgerRowsBySourceTxnID(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("ledger rows for %s: %w", id, err)
+		}
+		idx = append(idx, r.addRows(rows)...)
+	}
+	return idx, nil
+}
+
+// indexCharge maps key to c, but never replaces a succeeded charge with one that
+// isn't: retry attempts share a payment intent, and Stripe lists newest first,
+// so an older failed attempt would otherwise hide the successful one.
+func (r *reconciler) indexCharge(key string, c *Charge) {
+	if prev, ok := r.chargeBy[key]; ok && prev.Status == "succeeded" && c.Status != "succeeded" {
+		return
+	}
+	r.chargeBy[key] = c
 }
 
 func (r *reconciler) inWindow(t time.Time) bool {
@@ -197,32 +258,41 @@ func (r *reconciler) add(f Finding) { r.findings = append(r.findings, f) }
 
 // rowsFor returns the Ledger rows recorded for a charge: under its charge ID,
 // its payment intent ID, or (only looked up when neither matched) its invoice ID.
+// When the bulk list has none, the IDs are looked up in the Ledger without a
+// date range before the charge counts as missing.
 func (r *reconciler) rowsFor(ctx context.Context, c *Charge) ([]int, error) {
+	keys := []string{c.ID, c.PaymentIntentID}
 	var idx []int
-	idx = append(idx, r.byID[c.ID]...)
-	if c.PaymentIntentID != "" {
-		idx = append(idx, r.byID[c.PaymentIntentID]...)
+	for _, k := range keys {
+		if k != "" {
+			idx = append(idx, r.byID[k]...)
+		}
 	}
-	if len(idx) > 0 || c.PaymentIntentID == "" {
+	if len(idx) > 0 {
 		return idx, nil
 	}
-	inv, err := r.look.InvoiceForPaymentIntent(ctx, c.PaymentIntentID)
-	if err != nil {
-		return nil, fmt.Errorf("invoice for %s: %w", c.PaymentIntentID, err)
+	if c.PaymentIntentID != "" {
+		inv, err := r.look.InvoiceForPaymentIntent(ctx, c.PaymentIntentID)
+		if err != nil {
+			return nil, fmt.Errorf("invoice for %s: %w", c.PaymentIntentID, err)
+		}
+		if inv != "" {
+			if idx = r.byID[inv]; len(idx) > 0 {
+				return idx, nil
+			}
+			keys = append(keys, inv)
+		}
 	}
-	if inv != "" {
-		idx = append(idx, r.byID[inv]...)
-	}
-	return idx, nil
+	return r.fetchRows(ctx, keys...)
 }
 
 func (r *reconciler) charges(ctx context.Context) error {
 	r.chargeBy = map[string]*Charge{}
 	for i := range r.in.Charges {
 		c := &r.in.Charges[i]
-		r.chargeBy[c.ID] = c
+		r.indexCharge(c.ID, c)
 		if c.PaymentIntentID != "" {
-			r.chargeBy[c.PaymentIntentID] = c
+			r.indexCharge(c.PaymentIntentID, c)
 		}
 	}
 	for i := range r.in.Charges {
@@ -269,12 +339,21 @@ func (r *reconciler) charges(ctx context.Context) error {
 
 // orphans flags Ledger Stripe rows dated in the window that no charge accounts for.
 // Finance's hand-posted rows and rows without a Stripe ID (legacy UUID keys) are skipped.
+// Invoice rows dated just outside the window (in the padded range) are checked
+// as aliases of in-window charges too, but never reported as orphans.
 func (r *reconciler) orphans(ctx context.Context) error {
-	for i, row := range r.in.LedgerRows {
-		if !r.inWindow(row.TxnDate) || !isStripeID(row.SourceTxnID) || row.UserID == offlineUserID {
+	for i := range r.in.LedgerRows {
+		row := r.in.LedgerRows[i]
+		if !isStripeID(row.SourceTxnID) || row.UserID == offlineUserID {
 			continue
 		}
-		r.summary.LedgerRowsChecked++
+		inWin := r.inWindow(row.TxnDate)
+		if !inWin && !strings.HasPrefix(row.SourceTxnID, "in_") {
+			continue
+		}
+		if inWin {
+			r.summary.LedgerRowsChecked++
+		}
 		if r.matched[i] {
 			continue
 		}
@@ -283,11 +362,14 @@ func (r *reconciler) orphans(ctx context.Context) error {
 			return err
 		}
 		if !ok {
-			r.add(Finding{Type: findingOrphanInLedger, Severity: severityDiscrepancy, SourceTxnID: row.SourceTxnID,
-				ProjectID: row.ProjectID, LedgerAmount: row.Amount, LedgerTxnIDs: []string{row.TxnID}, Date: row.TxnDate})
+			if inWin {
+				r.add(Finding{Type: findingOrphanInLedger, Severity: severityDiscrepancy, SourceTxnID: row.SourceTxnID,
+					ProjectID: row.ProjectID, LedgerAmount: row.Amount, LedgerTxnIDs: []string{row.TxnID}, Date: row.TxnDate})
+			}
 			continue
 		}
-		// An invoice row whose charge is also recorded under its own ID counts the payment twice.
+		// An invoice row whose charge (listed, so created in the window) is also
+		// recorded under its own ID counts the payment twice.
 		if c != nil {
 			others := append(append([]int{}, r.byID[c.ID]...), r.byID[c.PaymentIntentID]...)
 			if len(others) > 0 {
@@ -327,8 +409,15 @@ func (r *reconciler) knownCharge(ctx context.Context, id string) (bool, *Charge,
 			return false, nil, fmt.Errorf("charge %s: %w", id, err)
 		}
 		return c != nil && c.Status == "succeeded", nil, nil
+	case strings.HasPrefix(id, "pi_"):
+		// Not among the listed charges' payment intents: its charge may be outside the window.
+		c, err := r.look.ChargeForPaymentIntent(ctx, id)
+		if err != nil {
+			return false, nil, fmt.Errorf("charge for %s: %w", id, err)
+		}
+		return c != nil && c.Status == "succeeded", nil, nil
 	}
-	return false, nil, nil // pi_ not among the listed charges' payment intents
+	return false, nil, nil
 }
 
 func (r *reconciler) donations(ctx context.Context) error {
@@ -337,7 +426,7 @@ func (r *reconciler) donations(ctx context.Context) error {
 			continue
 		}
 		switch d.PaymentMethod {
-		case "stripe":
+		case "stripe", "invoice": // invoice-labelled CF v2 donations are Stripe payment intents too
 			if d.Status != "succeeded" {
 				continue
 			}
@@ -364,6 +453,12 @@ func (r *reconciler) cardDonation(ctx context.Context, d CFDonation) error {
 		}
 	}
 	if len(idx) == 0 {
+		var err error
+		if idx, err = r.fetchRows(ctx, d.StripeChargeID, d.StripePaymentIntentID); err != nil {
+			return err
+		}
+	}
+	if len(idx) == 0 {
 		r.add(Finding{Type: findingCFMissingInLedger, Severity: severityDiscrepancy, SourceTxnID: ref,
 			ProjectID: d.InitiativeID, CFAmount: d.AmountCents, CFID: d.ID, Date: d.CreatedOn,
 			Detail: "succeeded card donation has no Ledger row"})
@@ -374,14 +469,18 @@ func (r *reconciler) cardDonation(ctx context.Context, d CFDonation) error {
 				ProjectID: d.InitiativeID, CFAmount: d.AmountCents, LedgerAmount: row.Amount, CFID: d.ID,
 				LedgerTxnIDs: []string{row.TxnID}, Date: d.CreatedOn})
 		}
-		if row.ProjectID != d.InitiativeID {
+		// An empty initiative means it was deleted (donations.initiative_id is ON DELETE SET NULL).
+		if d.InitiativeID != "" && row.ProjectID != d.InitiativeID {
 			r.add(Finding{Type: findingCFProjectMismatch, Severity: severityDiscrepancy, SourceTxnID: ref,
 				ProjectID: d.InitiativeID, CFID: d.ID, LedgerTxnIDs: []string{row.TxnID}, Date: d.CreatedOn,
 				Detail: "Ledger project " + row.ProjectID})
 		}
 	}
 	// CF says succeeded: Stripe must agree.
-	c := r.chargeBy[d.StripeChargeID]
+	var c *Charge
+	if d.StripeChargeID != "" {
+		c = r.chargeBy[d.StripeChargeID]
+	}
 	if c == nil && d.StripePaymentIntentID != "" {
 		c = r.chargeBy[d.StripePaymentIntentID]
 	}
@@ -389,6 +488,12 @@ func (r *reconciler) cardDonation(ctx context.Context, d CFDonation) error {
 		var err error
 		if c, err = r.look.Charge(ctx, d.StripeChargeID); err != nil {
 			return fmt.Errorf("charge %s: %w", d.StripeChargeID, err)
+		}
+	}
+	if c == nil && d.StripePaymentIntentID != "" {
+		var err error
+		if c, err = r.look.ChargeForPaymentIntent(ctx, d.StripePaymentIntentID); err != nil {
+			return fmt.Errorf("charge for %s: %w", d.StripePaymentIntentID, err)
 		}
 	}
 	if c == nil || c.Status != "succeeded" {

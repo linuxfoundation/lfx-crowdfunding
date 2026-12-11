@@ -14,14 +14,14 @@ webhooks and Ledger posts still in flight aren't reported.
 
 | Check | Finding | Severity |
 | --- | --- | --- |
-| Every succeeded Stripe charge has a Ledger row under its charge, payment intent or invoice ID | `missing_in_ledger` | discrepancy |
+| Every succeeded Stripe charge has a Ledger row under its charge, payment intent or invoice ID (IDs not in the bulk list are looked up in the Ledger at any date before the charge counts as missing) | `missing_in_ledger` | discrepancy |
 | ... with the same amount | `amount_mismatch` | discrepancy |
-| ... and only one row | `duplicate_in_ledger` | discrepancy |
+| ... and only one row (invoice aliases dated up to 48h outside the window included) | `duplicate_in_ledger` | discrepancy |
 | Refunded or disputed charges (the Ledger never records refunds) | `refunded_or_disputed` | notice |
 | Every Ledger `stripe` row keyed by a Stripe ID belongs to a succeeded charge | `orphan_in_ledger` | discrepancy |
-| Succeeded CF v2 card donations, offline donations and returns/payouts have their Ledger row | `cf_missing_in_ledger` | discrepancy |
+| Succeeded CF v2 card and invoice-labelled donations (those with a Stripe ID), offline donations and returns/payouts have their Ledger row | `cf_missing_in_ledger` | discrepancy |
 | ... with the expected amount (returns and payouts are negative in the Ledger) | `cf_amount_mismatch` | discrepancy |
-| ... on the same initiative | `cf_project_mismatch` | discrepancy |
+| ... on the same initiative (skipped when the initiative was deleted) | `cf_project_mismatch` | discrepancy |
 | A CF card donation marked succeeded is succeeded in Stripe | `cf_not_succeeded_in_stripe` | discrepancy |
 | Offline donations and adjustments don't stay `pending` for more than an hour | `cf_stuck_pending` | discrepancy |
 

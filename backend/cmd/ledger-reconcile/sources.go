@@ -68,6 +68,29 @@ func (s stripeSource) Charge(ctx context.Context, id string) (*Charge, error) {
 	return &ch, nil
 }
 
+// ChargeForPaymentIntent returns the payment intent's latest charge. For a
+// succeeded intent that is the charge that succeeded.
+func (s stripeSource) ChargeForPaymentIntent(ctx context.Context, id string) (*Charge, error) {
+	params := &stripe.PaymentIntentRetrieveParams{}
+	params.AddExpand("latest_charge")
+	pi, err := s.api.V1PaymentIntents.Retrieve(ctx, id, params)
+	if err != nil {
+		var se *stripe.Error
+		if errors.As(err, &se) && se.HTTPStatusCode == 404 {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if pi.LatestCharge == nil || pi.LatestCharge.ID == "" {
+		return nil, nil
+	}
+	ch := toCharge(pi.LatestCharge)
+	if ch.PaymentIntentID == "" {
+		ch.PaymentIntentID = pi.ID
+	}
+	return &ch, nil
+}
+
 // InvoiceForPaymentIntent finds the invoice a payment intent paid. Charges no
 // longer carry their invoice in current API versions; invoice payments do.
 func (s stripeSource) InvoiceForPaymentIntent(ctx context.Context, pi string) (string, error) {
@@ -161,6 +184,21 @@ func toLedgerRow(t *models.Transaction) LedgerRow {
 	}
 }
 
+// LedgerRowsBySourceTxnID returns the stripe rows with this source_txn_id, at any date.
+func (l ledgerSource) LedgerRowsBySourceTxnID(ctx context.Context, id string) ([]LedgerRow, error) {
+	list, err := l.api.GetTransactions(ctx, clients.TransactionFilter{
+		SourceType: "stripe", SourceTxnID: id, Limit: ledgerPageSize,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LedgerRow, 0, len(list.Data))
+	for i := range list.Data {
+		out = append(out, toLedgerRow(&list.Data[i]))
+	}
+	return out, nil
+}
+
 func (l ledgerSource) OfflineCredit(ctx context.Context, initiativeID, ref string) (*LedgerRow, error) {
 	return optionalRow(l.api.FindOfflineTransaction(ctx, initiativeID, ref))
 }
@@ -189,16 +227,23 @@ type cfStore struct {
 	pool *pgxpool.Pool
 }
 
-// Donations returns card (CF v2) and offline donations created in [from, to).
-// Legacy "card" and "invoice" donations predate CF v2 and are covered by the
-// Stripe → Ledger check instead.
+// Donations returns card (CF v2), invoice-labelled and offline donations created
+// in [from, to). CF v2 creates a Stripe payment intent for invoice-labelled
+// donations too, so those with a Stripe ID get the same checks as card donations.
+// Legacy "card" donations and invoice rows without a Stripe ID predate CF v2 and
+// are covered by the Stripe → Ledger check instead.
+//
+// initiative_id is nullable (ON DELETE SET NULL): a deleted initiative comes back as "".
 func (s cfStore) Donations(ctx context.Context, from, to time.Time) ([]CFDonation, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, initiative_id, payment_method, COALESCE(status, ''), COALESCE(current_amount_in_cents, 0),
+		SELECT id, COALESCE(initiative_id::text, ''), payment_method, COALESCE(status, ''), COALESCE(current_amount_in_cents, 0),
 		       COALESCE(stripe_charge_id, ''), COALESCE(stripe_payment_intent_id, ''), COALESCE(source_txn_id, ''), created_on
 		FROM crowdfunding.donations
-		WHERE created_on >= $1 AND created_on < $2 AND payment_method IN ($3, $4)`,
-		from, to, models.PaymentMethodStripe, models.PaymentMethodOffline)
+		WHERE created_on >= $1 AND created_on < $2
+		  AND (LOWER(payment_method) IN ($3, $4)
+		       OR (LOWER(payment_method) = $5
+		           AND (COALESCE(stripe_charge_id, '') <> '' OR COALESCE(stripe_payment_intent_id, '') <> '')))`,
+		from, to, models.PaymentMethodStripe, models.PaymentMethodOffline, models.PaymentMethodInvoice)
 	if err != nil {
 		return nil, fmt.Errorf("list donations: %w", err)
 	}

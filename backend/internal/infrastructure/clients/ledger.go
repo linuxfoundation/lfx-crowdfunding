@@ -47,6 +47,7 @@ type TransactionFilter struct {
 	UserID           string // Auth0 subject (legacy_user_id) — empty = all users
 	SubscriptionOnly bool   // when true, appends subscriptionOnly=true to filter recurring charges only
 	SourceType       string // Ledger source_type (e.g. "stripe") — empty = all sources
+	SourceTxnID      string // Ledger source_txn_id exact match — empty = all
 	// StartDate and EndDate bound txn_date (inclusive). A zero StartDate means all time;
 	// a zero EndDate means no upper bound. Used by ledger-reconcile (#519).
 	StartDate time.Time
@@ -233,6 +234,9 @@ func (c *ledgerHTTPClient) GetTransactions(ctx context.Context, filter Transacti
 	}
 	if filter.SourceType != "" {
 		q.Set("sourceType", filter.SourceType)
+	}
+	if filter.SourceTxnID != "" {
+		q.Set("sourceTxnID", filter.SourceTxnID)
 	}
 	q.Set("perPage", fmt.Sprintf("%d", limit))
 	q.Set("page", fmt.Sprintf("%d", page))

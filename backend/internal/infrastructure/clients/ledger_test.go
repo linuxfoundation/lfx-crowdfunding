@@ -284,12 +284,15 @@ func TestLedgerGetTransactions_SourceTypeAndDateRange(t *testing.T) {
 	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := client.GetTransactions(context.Background(), TransactionFilter{
-		SourceType: "stripe", StartDate: start, EndDate: end, Limit: 100,
+		SourceType: "stripe", SourceTxnID: "pi_1", StartDate: start, EndDate: end, Limit: 100,
 	}); err != nil {
 		t.Fatalf("GetTransactions error: %v", err)
 	}
 	if got.Get("sourceType") != "stripe" {
 		t.Errorf("sourceType = %q, want stripe", got.Get("sourceType"))
+	}
+	if got.Get("sourceTxnID") != "pi_1" {
+		t.Errorf("sourceTxnID = %q, want pi_1", got.Get("sourceTxnID"))
 	}
 	if got.Get("startDate") != "1793491200" || got.Get("endDate") != "1796083200" {
 		t.Errorf("startDate/endDate = %q/%q, want 1793491200/1796083200", got.Get("startDate"), got.Get("endDate"))

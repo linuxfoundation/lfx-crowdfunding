@@ -12,7 +12,7 @@
 //     disputed charges are reported as notices (Ledger never records refunds).
 //   - Ledger → Stripe: every Ledger row keyed by a Stripe ID belongs to a
 //     succeeded charge (Finance's hand-posted rows are skipped).
-//   - CF → Ledger: succeeded CF v2 card donations, offline donations and
+//   - CF → Ledger: succeeded CF v2 card and invoice-labelled donations, offline donations and
 //     returns/payouts have their Ledger row with the expected amount and project;
 //     offline entries don't stay pending; card donations CF calls succeeded are
 //     succeeded in Stripe.

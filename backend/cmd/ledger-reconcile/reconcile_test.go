@@ -22,8 +22,19 @@ type fakeLookups struct {
 	charges      map[string]*Charge
 	credits      map[string]*LedgerRow // initiative|ref
 	adjustments  map[string]*LedgerRow
+	piCharges    map[string]*Charge     // payment intent → latest charge
+	ledgerBySrc  map[string][]LedgerRow // source_txn_id → rows at any date
 	err          error
 	calls        int
+}
+
+func (f *fakeLookups) ChargeForPaymentIntent(_ context.Context, pi string) (*Charge, error) {
+	f.calls++
+	return f.piCharges[pi], f.err
+}
+func (f *fakeLookups) LedgerRowsBySourceTxnID(_ context.Context, id string) ([]LedgerRow, error) {
+	f.calls++
+	return f.ledgerBySrc[id], f.err
 }
 
 func (f *fakeLookups) InvoiceForPaymentIntent(_ context.Context, pi string) (string, error) {
@@ -277,6 +288,114 @@ func TestReconcile_LookupErrorFailsTheRun(t *testing.T) {
 	in := Input{WindowStart: wStart, WindowEnd: wEnd, Now: wEnd, Charges: []Charge{charge("ch_1", "pi_1", 500)}}
 	if _, _, err := Reconcile(context.Background(), in, look); err == nil {
 		t.Fatal("expected an error when a lookup fails, so the run doesn't report a false all-clear")
+	}
+}
+
+func TestReconcile_RetryAttemptsSharePaymentIntent(t *testing.T) {
+	// Stripe lists newest first: the successful retry comes before the failed attempt.
+	failed := charge("ch_fail", "pi_x", 500)
+	failed.Status = "failed"
+	failed.Created = inWin.Add(-time.Hour)
+	in := Input{
+		Charges:    []Charge{charge("ch_ok", "pi_x", 500), failed},
+		LedgerRows: []LedgerRow{row("t1", "pi_x", "p1", 500)}, // CF's fallback key
+		Donations: []CFDonation{{ID: "d1", InitiativeID: "p1", PaymentMethod: "stripe", Status: "succeeded",
+			AmountCents: 500, StripePaymentIntentID: "pi_x", CreatedOn: inWin}},
+	}
+	fs, s := reconcile(t, in, nil)
+	wantTypes(t, fs)
+	if s.ChargesMatched != 1 || s.DonationsChecked != 1 {
+		t.Fatalf("summary = %+v", s)
+	}
+}
+
+func TestReconcile_PaymentIntentOutsideTheListedCharges(t *testing.T) {
+	look := &fakeLookups{piCharges: map[string]*Charge{
+		"pi_old":    {ID: "ch_old", PaymentIntentID: "pi_old", Status: "succeeded"},
+		"pi_failed": {ID: "ch_failed", PaymentIntentID: "pi_failed", Status: "failed"},
+	}}
+	in := Input{
+		LedgerRows: []LedgerRow{
+			row("t1", "pi_old", "p1", 100),    // charge created before the window: fine
+			row("t2", "pi_gone", "p1", 100),   // no such intent: orphan
+			row("t3", "pi_failed", "p1", 100), // never collected: orphan
+		},
+		Donations: []CFDonation{
+			{ID: "d1", InitiativeID: "p1", PaymentMethod: "stripe", Status: "succeeded", AmountCents: 100,
+				StripePaymentIntentID: "pi_old", CreatedOn: inWin},
+			{ID: "d2", InitiativeID: "p1", PaymentMethod: "stripe", Status: "succeeded", AmountCents: 100,
+				StripePaymentIntentID: "pi_failed", CreatedOn: inWin},
+		},
+	}
+	fs, _ := reconcile(t, in, look)
+	wantTypes(t, fs,
+		"cf_not_succeeded_in_stripe:pi_failed",
+		"orphan_in_ledger:pi_failed",
+		"orphan_in_ledger:pi_gone",
+	)
+}
+
+func TestReconcile_LedgerRowDatedOutsideThePaddedRange(t *testing.T) {
+	// CF dates the Ledger row with the payment intent's creation, days before the charge.
+	early := row("t1", "pi_1", "p1", 500)
+	early.TxnDate = wStart.Add(-5 * 24 * time.Hour)
+	look := &fakeLookups{ledgerBySrc: map[string][]LedgerRow{"pi_1": {early}}}
+	in := Input{
+		Charges: []Charge{charge("ch_1", "pi_1", 500), charge("ch_2", "pi_2", 700)},
+		Donations: []CFDonation{{ID: "d1", InitiativeID: "p1", PaymentMethod: "stripe", Status: "succeeded",
+			AmountCents: 500, StripeChargeID: "ch_1", StripePaymentIntentID: "pi_1", CreatedOn: inWin}},
+	}
+	fs, s := reconcile(t, in, look)
+	wantTypes(t, fs, "missing_in_ledger:ch_2")
+	if s.ChargesMatched != 1 {
+		t.Fatalf("summary = %+v", s)
+	}
+}
+
+func TestReconcile_InvoiceAliasDatedJustOutsideTheWindow(t *testing.T) {
+	look := &fakeLookups{piForInvoice: map[string]string{"in_1": "pi_1"}}
+	alias := row("t2", "in_1", "p", 200)
+	alias.TxnDate = wEnd.Add(24 * time.Hour) // in the padded range
+	unpaid := row("t3", "in_unpaid", "p", 50)
+	unpaid.TxnDate = wStart.Add(-24 * time.Hour)
+	in := Input{
+		Charges:    []Charge{charge("ch_1", "pi_1", 200)},
+		LedgerRows: []LedgerRow{row("t1", "ch_1", "p", 200), alias, unpaid},
+	}
+	fs, s := reconcile(t, in, look)
+	// The alias is a duplicate; the unpaid invoice outside the window isn't reported as an orphan.
+	wantTypes(t, fs, "duplicate_in_ledger:ch_1")
+	if s.LedgerRowsChecked != 1 {
+		t.Fatalf("ledger rows checked = %d, want 1 (only rows dated in the window)", s.LedgerRowsChecked)
+	}
+}
+
+func TestReconcile_InvoiceLabelledAndOrphanedDonations(t *testing.T) {
+	in := Input{
+		Charges:    []Charge{charge("ch_inv", "pi_inv", 900), charge("ch_del", "pi_del", 300)},
+		LedgerRows: []LedgerRow{row("t1", "ch_inv", "p1", 800), row("t2", "ch_del", "p_deleted", 300)},
+		Donations: []CFDonation{
+			// Invoice-labelled CF v2 donation: same checks as a card donation.
+			{ID: "d1", InitiativeID: "p1", PaymentMethod: "invoice", Status: "succeeded", AmountCents: 900,
+				StripeChargeID: "ch_inv", StripePaymentIntentID: "pi_inv", CreatedOn: inWin},
+			// Initiative deleted (initiative_id SET NULL): no project mismatch.
+			{ID: "d2", PaymentMethod: "stripe", Status: "succeeded", AmountCents: 300,
+				StripeChargeID: "ch_del", StripePaymentIntentID: "pi_del", CreatedOn: inWin},
+		},
+	}
+	fs, s := reconcile(t, in, nil)
+	wantTypes(t, fs, "amount_mismatch:ch_inv", "cf_amount_mismatch:ch_inv")
+	if s.DonationsChecked != 2 {
+		t.Fatalf("donations checked = %d, want 2", s.DonationsChecked)
+	}
+}
+
+func TestReconcile_LedgerLookupErrorFailsTheRun(t *testing.T) {
+	look := &fakeLookups{err: errors.New("ledger down")}
+	// Matched by nothing in the bulk list and no payment intent: only the Ledger lookup runs.
+	in := Input{WindowStart: wStart, WindowEnd: wEnd, Now: wEnd, Charges: []Charge{charge("ch_1", "", 500)}}
+	if _, _, err := Reconcile(context.Background(), in, look); err == nil {
+		t.Fatal("expected an error when the Ledger lookup fails")
 	}
 }
 
