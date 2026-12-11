@@ -32,6 +32,7 @@ Entry points:
 
 - `cmd/initiatives-api/` — HTTP API server (port 8080, `GET /livez` for health)
 - `cmd/ledger-stats-sync/` — CronJob that syncs financial data hourly from ledger service
+- `cmd/ledger-reconcile/` — daily CronJob that reports where Stripe, the CF DB and the Ledger disagree (read-only; `backend/docs/ledger-reconcile.md`)
 
 ## Frontend Commands (Node/pnpm)
 

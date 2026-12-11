@@ -28,7 +28,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     -o /build/fga-backfill ./cmd/fga-backfill \
  && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags "-s -w" \
-    -o /build/b2b-org-backfill ./cmd/b2b-org-backfill
+    -o /build/b2b-org-backfill ./cmd/b2b-org-backfill \
+ && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -ldflags "-s -w" \
+    -o /build/ledger-reconcile ./cmd/ledger-reconcile
 
 # ── Final stage ───────────────────────────────────────────────────────────────
 FROM alpine:3.20
@@ -45,6 +48,7 @@ COPY --from=builder /build/mentorship-sync ./mentorship-sync
 COPY --from=builder /build/migrate ./migrate
 COPY --from=builder /build/fga-backfill ./fga-backfill
 COPY --from=builder /build/b2b-org-backfill ./b2b-org-backfill
+COPY --from=builder /build/ledger-reconcile ./ledger-reconcile
 COPY cmd/mentorship-sync/testdata/ /app/testdata/
 
 USER appuser
