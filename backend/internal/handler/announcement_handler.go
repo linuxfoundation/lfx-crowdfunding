@@ -6,7 +6,6 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -66,8 +65,7 @@ func (h *AnnouncementHandler) Create(w http.ResponseWriter, r *http.Request) {
 	initiativeID := chi.URLParam(r, "id")
 
 	var input models.AnnouncementCreateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 
@@ -91,8 +89,7 @@ func (h *AnnouncementHandler) Update(w http.ResponseWriter, r *http.Request) {
 	announcementID := chi.URLParam(r, "announcementId")
 
 	var input models.AnnouncementUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 

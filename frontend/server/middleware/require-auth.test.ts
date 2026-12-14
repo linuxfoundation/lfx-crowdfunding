@@ -184,30 +184,47 @@ describe('require-auth middleware', () => {
     });
   });
 
-  // The submits a long-open page makes: start a fundraiser, upload its logo, donate.
-  describe.each(['/api/fundraise', '/api/presigned-url', '/api/initiatives/abc/donations'])(
-    'POST %s with an expired access token and a live refresh token',
+  describe.each(['/api/initiatives/abc/donations', '/api/initiatives/abc/subscriptions'])(
+    'POST %s',
     (path) => {
-      const run = requireAuth as (e: unknown) => Promise<void>;
-      const makeStaleEvent = () => {
-        mockGetRequestURL.mockReturnValue(new URL(`http://localhost${path}`));
-        mockGetCookie.mockImplementation((_e, name) =>
-          name === 'auth_refresh_token' ? 'rt' : undefined,
+      it('throws 401 when no token is present', () => {
+        expect(() => requireAuth(makeEvent('POST', path))).toThrow(
+          expect.objectContaining({ statusCode: 401 }),
         );
-        return { method: 'POST' } as unknown as h3.H3Event;
-      };
-
-      it('refreshes the session and lets the request through', async () => {
-        vi.mocked(refreshSession).mockResolvedValue({ sub: 'auth0|1' });
-        const event = makeStaleEvent();
-        await expect(run(event)).resolves.toBeUndefined();
-        expect(refreshSession).toHaveBeenCalledWith(event);
       });
 
-      it('throws 401 when the refresh fails', async () => {
-        vi.mocked(refreshSession).mockResolvedValue(null);
-        await expect(run(makeStaleEvent())).rejects.toMatchObject({ statusCode: 401 });
+      it('passes through when a valid token is present', () => {
+        expect(() => requireAuth(makeEvent('POST', path, 'valid.jwt.token'))).not.toThrow();
       });
     },
   );
+
+  // The submits a long-open page makes: start a fundraiser, upload its logo, donate.
+  describe.each([
+    '/api/fundraise',
+    '/api/presigned-url',
+    '/api/initiatives/abc/donations',
+    '/api/initiatives/abc/subscriptions',
+  ])('POST %s with an expired access token and a live refresh token', (path) => {
+    const run = requireAuth as (e: unknown) => Promise<void>;
+    const makeStaleEvent = () => {
+      mockGetRequestURL.mockReturnValue(new URL(`http://localhost${path}`));
+      mockGetCookie.mockImplementation((_e, name) =>
+        name === 'auth_refresh_token' ? 'rt' : undefined,
+      );
+      return { method: 'POST' } as unknown as h3.H3Event;
+    };
+
+    it('refreshes the session and lets the request through', async () => {
+      vi.mocked(refreshSession).mockResolvedValue({ sub: 'auth0|1' });
+      const event = makeStaleEvent();
+      await expect(run(event)).resolves.toBeUndefined();
+      expect(refreshSession).toHaveBeenCalledWith(event);
+    });
+
+    it('throws 401 when the refresh fails', async () => {
+      vi.mocked(refreshSession).mockResolvedValue(null);
+      await expect(run(makeStaleEvent())).rejects.toMatchObject({ statusCode: 401 });
+    });
+  });
 });

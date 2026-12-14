@@ -142,6 +142,11 @@ heimdall:
   # once heimdall.enabled is true.
   add_middleware: false
   url: http://lfx-platform-heimdall.lfx.svc.cluster.local:4456
+  # Largest request body, in bytes, that the gateway accepts for this backend:
+  # the middleware copies each body to Heimdall (forwardBody) and refuses
+  # anything larger. Keep it equal to the API's own cap, MaxRequestBodyBytes in
+  # backend/internal/handler/body_limit.go.
+  maxBodySize: 1048576
 
 # openfga.enabled gates the per-initiative openfga_check authorizers in
 # ruleset.yaml (me-initiative-write, the announcement rules, process-approval).

@@ -6,7 +6,6 @@ package handler
 
 import (
 	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -149,8 +148,7 @@ func (h *DonationHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	initiativeID := chi.URLParam(r, "id")
 	var input models.DonationCreateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 	input.IdempotencyKey = idempotencyKey
@@ -173,8 +171,12 @@ func (h *DonationHandler) SetAnonymous(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input models.AnonymityUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Anonymous == nil {
-		Error(w, fmt.Errorf("%w: anonymous (boolean) is required", domain.ErrInvalidInput))
+	anonymousRequired := fmt.Errorf("%w: anonymous (boolean) is required", domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, anonymousRequired) {
+		return
+	}
+	if input.Anonymous == nil {
+		Error(w, anonymousRequired)
 		return
 	}
 	state, err := h.svc.SetAnonymous(r.Context(), chi.URLParam(r, "id"), principal.Username, *input.Anonymous)

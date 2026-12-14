@@ -4,7 +4,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -35,8 +34,7 @@ func (h *OfflineDonationHandler) Create(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var input models.OfflineDonationInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 	donation, created, err := h.svc.Record(r.Context(), principal.Username, input)

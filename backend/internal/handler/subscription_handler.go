@@ -5,7 +5,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -69,8 +68,7 @@ func (h *SubscriptionHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	initiativeID := chi.URLParam(r, "id")
 	var input models.SubscriptionCreateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 	input.IdempotencyKey = idempotencyKey
@@ -159,8 +157,12 @@ func (h *SubscriptionHandler) SetAnonymous(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var input models.AnonymityUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Anonymous == nil {
-		Error(w, fmt.Errorf("%w: anonymous (boolean) is required", domain.ErrInvalidInput))
+	anonymousRequired := fmt.Errorf("%w: anonymous (boolean) is required", domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, anonymousRequired) {
+		return
+	}
+	if input.Anonymous == nil {
+		Error(w, anonymousRequired)
 		return
 	}
 	state, err := h.svc.SetAnonymous(r.Context(), chi.URLParam(r, "id"), principal.Username, *input.Anonymous)
