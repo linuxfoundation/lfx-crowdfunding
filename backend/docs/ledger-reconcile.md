@@ -37,12 +37,17 @@ Out of scope for now:
 Every line is JSON on stdout, under Datadog service `lfx-crowdfunding-backend` and pod
 component `ledger-reconcile`:
 
-- One `ledger reconcile finding` line per finding, with `finding_type`, `severity`, `source_txn_id`,
-  `initiative_id`, the amounts (`stripe_amount_cents`, `ledger_amount_cents`, `cf_amount_cents`),
-  `ledger_txn_ids`, `cf_id`, `date` and `detail`. Discrepancies log at WARN, notices at INFO. Lines
-  carry no names or emails.
+- One `ledger reconcile finding` line per finding, with `finding_type`, `finding_severity`,
+  `source_txn_id`, `initiative_id`, the amounts (`stripe_amount_cents`, `ledger_amount_cents`,
+  `cf_amount_cents`), `ledger_txn_ids`, `cf_id`, `txn_date` and `detail`. Discrepancies log at
+  WARN, notices at INFO. Lines carry no names or emails.
 - One `ledger-reconcile complete` summary line with the window, counts per check,
   `discrepancy_count`, `notice_count` and `by_type`.
+
+Don't name a finding field `severity`, `status`, `date` or `timestamp`. Datadog reads those keys
+as the log's own status and timestamp: `severity: discrepancy` turned the WARN line into
+`status:debug`, and `date` filed the line at the transaction's date, where lines dated more than
+about 18 hours back aren't indexed at all. `TestLogFinding_KeysDatadogLeavesAlone` guards this.
 
 The job exits 0 whenever the run completes, whatever it finds. It exits non-zero only when it can't
 start or a source (Stripe, Ledger, DB) fails mid-run, so a failed run never looks like an all-clear.
@@ -52,11 +57,19 @@ start or a source (Stripe, Ledger, DB) fails mid-run, so a failed run never look
 Both monitors notify `@slack-lfx-crowdfunding-alerts`. Check that the Slack integration includes the
 channel first.
 
+Both read the summary line, which is logged once per run at run time. They filter on
+`kube_app_component:ledger-reconcile`, not `kube_cronjob`: a manual run is tagged
+`kube_cronjob:ledger-reconcile-manual`, so a filter on the CronJob's name misses it. Env tags are
+`env:production`, `env:staging` and `env:development`. The message is matched as plain text (there
+is no `@msg` attribute).
+
 1. **Discrepancies found** (log alert):
-   - query: `logs("service:lfx-crowdfunding-backend @msg:\"ledger reconcile finding\" @severity:discrepancy env:prod").index("*").rollup("count").last("1d") > 0`
-   - message: point to this page, and group by `@finding_type`.
+   - query: `logs("env:production service:lfx-crowdfunding-backend kube_app_component:ledger-reconcile \"ledger-reconcile complete\" @discrepancy_count:>0").index("*").rollup("count").last("1d") > 0`
+   - message: point to this page. The summary's `by_type` has the count per finding type
+     (`@by_type.cf_stuck_pending:1`).
+   - The findings themselves: `env:production service:lfx-crowdfunding-backend kube_app_component:ledger-reconcile "ledger reconcile finding" @finding_severity:discrepancy`
 2. **No run** (log alert):
-   - query: `logs("service:lfx-crowdfunding-backend @msg:\"ledger-reconcile complete\" env:prod").index("*").rollup("count").last("26h") < 1`
+   - query: `logs("env:production service:lfx-crowdfunding-backend kube_app_component:ledger-reconcile \"ledger-reconcile complete\"").index("*").rollup("count").last("26h") < 1`
    - This fires when the job didn't run, or failed before finishing.
 
 ## Running it by hand
