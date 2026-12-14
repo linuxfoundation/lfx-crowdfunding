@@ -35,6 +35,8 @@ func TestRequireSubjectBinding(t *testing.T) {
 		{"row bound to another subject", heimdall("bob"), row("bob", "auth0|alice"), nil, http.StatusForbidden},
 		{"row bound to a non-subject marker", heimdall("gdpr_delete_1"), row("gdpr_delete_1", "gdpr_delete_1"), nil, http.StatusForbidden},
 		{"migrated row keyed by a hashed subject", heimdall(hashed), row(hashed, "auth0|"+hashed), nil, http.StatusForbidden},
+		{"migrated row keyed by a hex id", heimdall("abcdef0123456789abcdef01"), row("abcdef0123456789abcdef01", "auth0|abcdef0123456789abcdef01"), nil, http.StatusForbidden},
+		{"hex username bound to its mapped subject", heimdall("abcdef0123456789abcdef01"), row("abcdef0123456789abcdef01", subjectForUsername("abcdef0123456789abcdef01")), nil, http.StatusOK},
 		{"row bound to the username's subject", heimdall("jdoe"), row("jdoe", "auth0|jdoe"), nil, http.StatusOK},
 		{"hashed username bound to its mapped subject", heimdall("john doe"), row("john doe", subjectForUsername("john doe")), nil, http.StatusOK},
 		{"migrated row for a username the mapping hashes", heimdall("o'brien"), row("o'brien", "auth0|o'brien"), nil, http.StatusOK},

@@ -55,13 +55,18 @@ func base58Encode(b []byte) string {
 
 // boundToUsername reports whether legacyUserID is a subject this username
 // stands for: the one auth-service maps it to, or auth0|<username> itself, which
-// is what a migrated row holds for a username the mapping would hash. The
-// length cap excludes migrated rows whose username is itself a hashed subject.
+// is what a migrated row holds for a username the mapping would hash. Two
+// shapes never take that second form, because there the row's username is an
+// Auth0 id rather than an LF username: a hex id, and anything past the length
+// cap (a hashed subject).
 func boundToUsername(legacyUserID, username string) bool {
 	if legacyUserID == subjectForUsername(username) {
 		return true
 	}
-	return len(username) <= maxUsernameLen && legacyUserID == "auth0|"+username
+	if hexUsernameRE.MatchString(username) || len(username) > maxUsernameLen {
+		return false
+	}
+	return legacyUserID == "auth0|"+username
 }
 
 // RequireSubjectBinding rejects a caller whose username resolves to a users row
