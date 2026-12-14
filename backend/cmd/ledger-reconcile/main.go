@@ -21,9 +21,10 @@
 // keyed by generated UUIDs ("reinstated from opensearch") and can't be matched.
 //
 // Output: one JSON log line per finding (msg "ledger reconcile finding", with
-// severity "discrepancy" or "notice") and one summary line (msg "ledger-reconcile
-// complete"). The Datadog monitors in backend/docs/ledger-reconcile.md alert on
-// discrepancies and on a missing summary.
+// finding_severity "discrepancy" or "notice") and one summary line (msg
+// "ledger-reconcile complete"). The Datadog monitors in
+// backend/docs/ledger-reconcile.md alert on the summary's discrepancy_count and
+// on a missing summary.
 //
 // Usage:
 //
@@ -169,10 +170,14 @@ func run(logger *slog.Logger, start, end time.Time) error {
 }
 
 // logFinding writes one finding. No donor names or emails: IDs, amounts and dates only.
+//
+// Keys must not be ones Datadog reads as the log's own status or timestamp. A
+// "severity" key replaced the WARN status (status:debug), and a "date" key filed
+// the line at the transaction's date instead of the run's.
 func logFinding(logger *slog.Logger, f Finding) {
 	attrs := []any{
-		"finding_type", f.Type, "severity", f.Severity, "source_txn_id", f.SourceTxnID,
-		"date", f.Date.Format(time.RFC3339),
+		"finding_type", f.Type, "finding_severity", f.Severity, "source_txn_id", f.SourceTxnID,
+		"txn_date", f.Date.Format(time.RFC3339),
 	}
 	if f.ProjectID != "" {
 		attrs = append(attrs, "initiative_id", f.ProjectID)
