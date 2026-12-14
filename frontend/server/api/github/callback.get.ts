@@ -7,11 +7,10 @@ import { getSafeRedirectUrl } from '../../utils/redirect';
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();
   const query = getQuery(event);
-  const isLocal = !process.env.NUXT_PUBLIC_APP_ENV;
 
-  const redirectTo = getSafeRedirectUrl(getCookie(event, 'github_redirect_to'), '/fundraise');
+  const redirectTo = getSafeRedirectUrl(getAuthCookie(event, 'github_redirect_to'), '/fundraise');
 
-  deleteCookie(event, 'github_redirect_to');
+  clearAuthCookie(event, 'github_redirect_to');
 
   if (query.error) {
     const sep = redirectTo.includes('?') ? '&' : '?';
@@ -22,8 +21,8 @@ export default defineEventHandler(async (event) => {
     return;
   }
 
-  const storedState = getCookie(event, 'github_oauth_state');
-  deleteCookie(event, 'github_oauth_state');
+  const storedState = getAuthCookie(event, 'github_oauth_state');
+  clearAuthCookie(event, 'github_oauth_state');
 
   if (!query.code || !storedState || storedState !== query.state) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid OAuth state or missing code' });
@@ -50,13 +49,8 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  setCookie(event, 'github_oauth_token', tokenResponse.access_token, {
-    httpOnly: true,
-    secure: !isLocal,
-    sameSite: 'lax' as const,
-    path: '/',
-    maxAge: 60 * 60 * 8, // 8 hours
-  });
+  const maxAge = 60 * 60 * 8; // 8 hours
+  setAuthCookie(event, 'github_oauth_token', tokenResponse.access_token, maxAge);
 
   const sep = redirectTo.includes('?') ? '&' : '?';
   await sendRedirect(event, `${redirectTo}${sep}github_connected=true`);

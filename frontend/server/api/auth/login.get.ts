@@ -24,10 +24,10 @@ export default defineEventHandler(async (event) => {
     const codeVerifier = randomPKCECodeVerifier();
     const codeChallenge = await calculatePKCECodeChallenge(codeVerifier);
 
-    const cookieOptions = authCookieOptions(60 * 15); // 15 minutes
+    const maxAge = 60 * 15; // 15 minutes
 
     // Store state + code verifier together to prevent concurrent login flow races
-    setCookie(event, 'auth_pkce', JSON.stringify({ state, codeVerifier }), cookieOptions);
+    setAuthCookie(event, 'auth_pkce', JSON.stringify({ state, codeVerifier }), maxAge);
 
     const redirectTo = query.redirectTo as string;
     if (redirectTo) {
@@ -35,12 +35,7 @@ export default defineEventHandler(async (event) => {
       if (isValidRedirectUrl(redirectTo)) {
         const redirectUrl = new URL(safeRedirectTo, 'http://n');
         redirectUrl.searchParams.delete('auth');
-        setCookie(
-          event,
-          'auth_redirect_to',
-          redirectUrl.pathname + redirectUrl.search,
-          cookieOptions,
-        );
+        setAuthCookie(event, 'auth_redirect_to', redirectUrl.pathname + redirectUrl.search, maxAge);
       }
     }
 

@@ -17,7 +17,7 @@ const { authorizationCodeGrant, discovery } = await import('openid-client');
 let query: Record<string, string> = {};
 const cookies: Record<string, string | undefined> = {};
 const sendRedirect = vi.fn();
-const setCookie = vi.fn();
+const clearAuthCookie = vi.fn();
 const clearAuthCookies = vi.fn();
 const setSessionCookies = vi.fn();
 
@@ -31,12 +31,11 @@ vi.stubGlobal('useRuntimeConfig', () => ({
   auth0ClientSecret: 'secret',
 }));
 vi.stubGlobal('getQuery', () => query);
-vi.stubGlobal('getCookie', (_e: H3Event, name: string) => cookies[name]);
+vi.stubGlobal('getAuthCookie', (_e: H3Event, name: string) => cookies[name]);
 vi.stubGlobal('getRequestURL', () => new URL('http://localhost:3000/auth/callback?code=c&state=s'));
 vi.stubGlobal('sendRedirect', sendRedirect);
-vi.stubGlobal('setCookie', setCookie);
+vi.stubGlobal('clearAuthCookie', clearAuthCookie);
 vi.stubGlobal('createError', createError);
-vi.stubGlobal('authCookieOptions', (maxAge: number) => ({ maxAge }));
 vi.stubGlobal('clearAuthCookies', clearAuthCookies);
 vi.stubGlobal('setSessionCookies', setSessionCookies);
 vi.stubGlobal('buildUserProfile', () => ({ sub: 'auth0|1' }));
@@ -46,8 +45,7 @@ const run = handler as unknown as (e: H3Event) => Promise<void>;
 const event = {} as H3Event;
 
 const pkce = (state: string) => JSON.stringify({ state, codeVerifier: 'v' });
-const clearedLoginCookies = () =>
-  setCookie.mock.calls.filter(([, , value]) => value === '').map(([, name]) => name);
+const clearedLoginCookies = () => clearAuthCookie.mock.calls.map(([, name]) => name);
 
 describe('GET /auth/callback', () => {
   beforeEach(() => {

@@ -17,7 +17,20 @@ export const AUTH_COOKIE_NAMES = [
   'auth_redirect_to',
 ] as const;
 
+export const GITHUB_COOKIE_NAMES = [
+  'github_oauth_state',
+  'github_redirect_to',
+  'github_oauth_token',
+] as const;
+
 const isLocal = () => !process.env.NUXT_PUBLIC_APP_ENV;
+
+// Deployed hosts share a parent domain with other LF hosts, and any of those can set a cookie
+// of the same name with Domain=<parent>. Browsers refuse that for __Host- names. The prefix
+// needs Secure, so local http keeps the bare names.
+export function cookieName(name: string): string {
+  return isLocal() ? name : `__Host-${name}`;
+}
 
 let cachedKey: Buffer | undefined;
 
@@ -33,20 +46,24 @@ function getKey(): Buffer {
   return cachedKey;
 }
 
-export function encryptValue(plain: string): string {
+// `name` is authenticated with the value, so a value only decrypts in the cookie it was issued for.
+export function encryptValue(plain: string, name: string): string {
   const iv = randomBytes(IV_LEN);
   const cipher = createCipheriv('aes-256-gcm', getKey(), iv);
+  cipher.setAAD(Buffer.from(name));
   const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   return VERSION + Buffer.concat([iv, enc, cipher.getAuthTag()]).toString('base64url');
 }
 
-// Returns undefined for anything not produced by encryptValue (missing, legacy plaintext, tampered).
-export function decryptValue(value: string | undefined): string | undefined {
+// Returns undefined for anything not produced by encryptValue for this cookie name (missing,
+// plaintext, tampered, or issued for another cookie).
+export function decryptValue(value: string | undefined, name: string): string | undefined {
   if (!value?.startsWith(VERSION)) return undefined;
   try {
     const raw = Buffer.from(value.slice(VERSION.length), 'base64url');
     if (raw.length < IV_LEN + TAG_LEN) return undefined;
     const decipher = createDecipheriv('aes-256-gcm', getKey(), raw.subarray(0, IV_LEN));
+    decipher.setAAD(Buffer.from(name));
     decipher.setAuthTag(raw.subarray(raw.length - TAG_LEN));
     return Buffer.concat([
       decipher.update(raw.subarray(IV_LEN, raw.length - TAG_LEN)),
@@ -77,20 +94,23 @@ function freshCookies(event: H3Event): Record<string, string> {
 }
 
 export function setAuthCookie(event: H3Event, name: string, value: string, maxAge: number) {
-  setCookie(event, name, encryptValue(value), authCookieOptions(maxAge));
+  const cookie = cookieName(name);
+  setCookie(event, cookie, encryptValue(value, cookie), authCookieOptions(maxAge));
   freshCookies(event)[name] = value;
 }
 
 export function getAuthCookie(event: H3Event, name: string): string | undefined {
   const fresh = event.context?.authCookies?.[name];
   if (fresh !== undefined) return fresh || undefined; // '' = cleared this request
-  return decryptValue(getCookie(event, name));
+  const cookie = cookieName(name);
+  return decryptValue(getCookie(event, cookie), cookie);
+}
+
+export function clearAuthCookie(event: H3Event, name: string) {
+  setCookie(event, cookieName(name), '', authCookieOptions(0));
+  freshCookies(event)[name] = '';
 }
 
 export function clearAuthCookies(event: H3Event) {
-  const opts = authCookieOptions(0);
-  for (const name of AUTH_COOKIE_NAMES) {
-    setCookie(event, name, '', opts);
-    freshCookies(event)[name] = '';
-  }
+  for (const name of AUTH_COOKIE_NAMES) clearAuthCookie(event, name);
 }

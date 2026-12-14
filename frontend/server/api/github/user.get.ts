@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 export default defineEventHandler(async (event) => {
-  const token = getCookie(event, 'github_oauth_token');
+  const token = getAuthCookie(event, 'github_oauth_token');
 
   if (!token) {
     return null;

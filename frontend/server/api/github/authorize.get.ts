@@ -12,18 +12,10 @@ export default defineEventHandler(async (event) => {
 
   const state = randomBytes(16).toString('hex');
 
-  const isLocal = !process.env.NUXT_PUBLIC_APP_ENV;
+  const maxAge = 600; // 10 minutes
 
-  const cookieOptions = {
-    httpOnly: true,
-    secure: !isLocal,
-    sameSite: 'lax' as const,
-    path: '/',
-    maxAge: 600, // 10 minutes
-  };
-
-  setCookie(event, 'github_oauth_state', state, cookieOptions);
-  setCookie(event, 'github_redirect_to', redirectTo, cookieOptions);
+  setAuthCookie(event, 'github_oauth_state', state, maxAge);
+  setAuthCookie(event, 'github_redirect_to', redirectTo, maxAge);
 
   const params = new URLSearchParams({
     client_id: config.public.githubOauthClientId,

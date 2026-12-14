@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();
   const query = getQuery(event);
 
-  const redirectTo = getSafeRedirectUrl(getCookie(event, 'auth_redirect_to'));
+  const redirectTo = getSafeRedirectUrl(getAuthCookie(event, 'auth_redirect_to'));
   // Set when the request doesn't belong to a login started in this browser (bot, back button,
   // second tab). Nothing is exchanged then, so an existing session is left alone.
   let staleCallback = false;
@@ -37,7 +37,7 @@ export default defineEventHandler(async (event) => {
     }
 
     // Parse PKCE cookie
-    const pkceCookie = getCookie(event, 'auth_pkce');
+    const pkceCookie = getAuthCookie(event, 'auth_pkce');
     let storedState: string | undefined;
     let codeVerifier: string | undefined;
 
@@ -120,8 +120,8 @@ export default defineEventHandler(async (event) => {
 });
 
 function clearLoginCookies(event: H3Event) {
-  setCookie(event, 'auth_pkce', '', authCookieOptions(0));
-  setCookie(event, 'auth_redirect_to', '', authCookieOptions(0));
+  clearAuthCookie(event, 'auth_pkce');
+  clearAuthCookie(event, 'auth_redirect_to');
 }
 
 function buildAuthRedirect(redirectTo: string, result: AuthCallbackResult): string {
