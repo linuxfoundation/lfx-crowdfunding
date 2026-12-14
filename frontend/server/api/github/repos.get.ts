@@ -5,7 +5,7 @@ import type { GitHubApiRepo } from '../../types/github.types';
 import type { GitHubRepo } from '~/types/fundraise.types';
 
 export default defineEventHandler(async (event) => {
-  const token = getCookie(event, 'github_oauth_token');
+  const token = getAuthCookie(event, 'github_oauth_token');
 
   if (!token) {
     throw createError({ statusCode: 401, statusMessage: 'GitHub account not connected' });

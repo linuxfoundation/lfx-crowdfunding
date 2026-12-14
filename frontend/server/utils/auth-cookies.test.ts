@@ -19,7 +19,9 @@ import type { H3Event } from 'h3';
 import {
   AUTH_COOKIE_NAMES,
   authCookieOptions,
+  clearAuthCookie,
   clearAuthCookies,
+  cookieName,
   decryptValue,
   encryptValue,
   getAuthCookie,
@@ -32,21 +34,57 @@ const event = {} as H3Event;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('auth cookies', () => {
   it('round-trips and does not expose the plaintext', () => {
-    const enc = encryptValue('raw-access-token');
+    const enc = encryptValue('raw-access-token', 'auth_oidc_token');
     expect(enc).not.toContain('raw-access-token');
-    expect(decryptValue(enc)).toBe('raw-access-token');
+    expect(decryptValue(enc, 'auth_oidc_token')).toBe('raw-access-token');
   });
 
   it('rejects tampered, legacy plaintext and missing values', () => {
-    const enc = encryptValue('t');
+    const enc = encryptValue('t', 'auth_oidc_token');
     const tampered = enc.slice(0, -2) + (enc.endsWith('AA') ? 'BB' : 'AA');
-    expect(decryptValue(tampered)).toBeUndefined();
-    expect(decryptValue('eyJhbGciOi.legacy.jwt')).toBeUndefined();
-    expect(decryptValue(undefined)).toBeUndefined();
+    expect(decryptValue(tampered, 'auth_oidc_token')).toBeUndefined();
+    expect(decryptValue('eyJhbGciOi.legacy.jwt', 'auth_oidc_token')).toBeUndefined();
+    expect(decryptValue(undefined, 'auth_oidc_token')).toBeUndefined();
+  });
+
+  it('rejects a value issued for a different cookie', () => {
+    const enc = encryptValue('t', 'auth_oidc_token');
+    expect(decryptValue(enc, 'auth_pkce')).toBeUndefined();
+  });
+
+  it('uses bare names locally and __Host- names in deployed envs', () => {
+    expect(cookieName('auth_pkce')).toBe('auth_pkce');
+    vi.stubEnv('NUXT_PUBLIC_APP_ENV', 'production');
+    expect(cookieName('auth_pkce')).toBe('__Host-auth_pkce');
+  });
+
+  it('sets, reads and clears the __Host- cookie in deployed envs', () => {
+    vi.stubEnv('NUXT_PUBLIC_APP_ENV', 'production');
+    setAuthCookie(event, 'auth_pkce', 'state', 60);
+    const [, name, stored, opts] = mockSetCookie.mock.calls[0]!;
+    expect(name).toBe('__Host-auth_pkce');
+    // What browsers require before they accept a __Host- cookie.
+    expect(opts).toMatchObject({ secure: true, path: '/' });
+    expect(opts).not.toHaveProperty('domain');
+
+    // A same-named cookie planted without the prefix is never read.
+    mockGetCookie.mockImplementation((_e, n) => (n === 'auth_pkce' ? stored : undefined));
+    expect(getAuthCookie({} as H3Event, 'auth_pkce')).toBeUndefined();
+    mockGetCookie.mockImplementation((_e, n) => (n === '__Host-auth_pkce' ? stored : undefined));
+    expect(getAuthCookie({} as H3Event, 'auth_pkce')).toBe('state');
+
+    clearAuthCookie(event, 'auth_pkce');
+    expect(mockSetCookie).toHaveBeenLastCalledWith(
+      event,
+      '__Host-auth_pkce',
+      '',
+      expect.objectContaining({ maxAge: 0, secure: true, path: '/' }),
+    );
   });
 
   it('is host-only', () => {
@@ -68,7 +106,7 @@ describe('auth cookies', () => {
 
   it('getAuthCookie sees values set or cleared earlier in the same request', () => {
     const req = {} as H3Event;
-    mockGetCookie.mockReturnValue(encryptValue('stale'));
+    mockGetCookie.mockReturnValue(encryptValue('stale', 'auth_oidc_token'));
     setAuthCookie(req, 'auth_oidc_token', 'fresh', 60);
     expect(getAuthCookie(req, 'auth_oidc_token')).toBe('fresh');
     clearAuthCookies(req);
