@@ -667,6 +667,8 @@ func (h *InitiativeHandler) ProcessApproval(w http.ResponseWriter, r *http.Reque
 }
 
 // Delete handles DELETE /crowdfunding/initiatives/{id} — requires JWT.
+// The initiative's recurring donations are cancelled before it is deleted; if a
+// cancellation fails, the request fails and the initiative stays in place.
 func (h *InitiativeHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	principal := auth.PrincipalFromContext(r.Context())
 	if principal == nil || principal.Username == "" {

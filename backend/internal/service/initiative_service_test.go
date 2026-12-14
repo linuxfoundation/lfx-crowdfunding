@@ -28,6 +28,7 @@ type mockInitiativeRepo struct {
 	lastCreated             *models.Initiative
 	lastInput               models.InitiativeCreateInput
 	lastUpdated             *models.Initiative
+	deleted                 bool
 	lastUpdateInput         models.InitiativeUpdateInput
 	err                     error
 	updateErr               error
@@ -78,7 +79,10 @@ func (m *mockInitiativeRepo) Update(_ context.Context, i *models.Initiative, inp
 	m.lastUpdateInput = input
 	return i, m.updateErr
 }
-func (m *mockInitiativeRepo) Delete(_ context.Context, _ string) error { return nil }
+func (m *mockInitiativeRepo) Delete(_ context.Context, _ string) error {
+	m.deleted = true
+	return nil
+}
 func (m *mockInitiativeRepo) GetUsersByIDs(_ context.Context, _ []string) (map[string]models.User, error) {
 	return map[string]models.User{}, nil
 }
