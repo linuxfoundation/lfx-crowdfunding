@@ -13,6 +13,7 @@ import (
 
 	stripe "github.com/stripe/stripe-go/v85"
 
+	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/domain"
 	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/domain/models"
 )
 
@@ -121,6 +122,50 @@ func TestUpdate_UnhideKeepsSubscriptions(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	f.wantCancelled(t, 0, nil)
+}
+
+func TestDelete_CancelsSubscriptions(t *testing.T) {
+	f := newCancelSubsFixture(models.StatusPublished, nil)
+	if err := f.svc.Delete(context.Background(), "init-1", "owner-1"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	f.wantCancelled(t, 2, []string{"a", "b"})
+	if !f.repo.deleted {
+		t.Error("initiative was not deleted")
+	}
+}
+
+func TestDelete_WithoutSubscriptions(t *testing.T) {
+	f := newCancelSubsFixture(models.StatusPublished, nil)
+	f.subs = nil
+	if err := f.svc.Delete(context.Background(), "init-1", "owner-1"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	f.wantCancelled(t, 0, nil)
+	if !f.repo.deleted {
+		t.Error("initiative was not deleted")
+	}
+}
+
+func TestDelete_AbortsWhenStripeFails(t *testing.T) {
+	f := newCancelSubsFixture(models.StatusPublished, errors.New("stripe down"))
+	if err := f.svc.Delete(context.Background(), "init-1", "owner-1"); err == nil {
+		t.Fatal("expected error")
+	}
+	if f.repo.deleted {
+		t.Error("initiative was deleted despite failed cancellation")
+	}
+}
+
+func TestDelete_NotOwnerCancelsNothing(t *testing.T) {
+	f := newCancelSubsFixture(models.StatusPublished, nil)
+	if err := f.svc.Delete(context.Background(), "init-1", "someone-else"); !errors.Is(err, domain.ErrInitiativeNotFound) {
+		t.Fatalf("error = %v, want ErrInitiativeNotFound", err)
+	}
+	f.wantCancelled(t, 0, nil)
+	if f.repo.deleted {
+		t.Error("initiative was deleted by a caller who cannot manage it")
+	}
 }
 
 func TestProcessApproval_DeclineAbortsWhenStripeFails(t *testing.T) {

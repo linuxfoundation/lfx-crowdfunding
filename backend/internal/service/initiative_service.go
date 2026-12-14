@@ -1751,7 +1751,9 @@ func generatedAvatarURL(id, name string) string {
 		url.QueryEscape(name), color)
 }
 
-// Delete removes an initiative, enforcing owner authorisation.
+// Delete removes an initiative, enforcing owner authorisation. Its recurring
+// donations are cancelled first, as on hide and decline; if that fails the
+// initiative is not deleted.
 func (s *InitiativeService) Delete(ctx context.Context, id, callerUsername string) error {
 	ctx, span := initiativeSvcTracer.Start(ctx, "InitiativeService.Delete")
 	defer span.End()
@@ -1779,6 +1781,12 @@ func (s *InitiativeService) Delete(ctx context.Context, id, callerUsername strin
 	}
 	if !ok {
 		return domain.ErrInitiativeNotFound
+	}
+	// Cancel before the delete, as hide and decline do: a failure aborts the
+	// delete so it can be retried (cancellation is idempotent).
+	if err := s.cancelInitiativeSubscriptions(ctx, existing.ID); err != nil {
+		span.RecordError(err)
+		return err
 	}
 	if err := s.repo.Delete(ctx, id); err != nil {
 		span.RecordError(err)
