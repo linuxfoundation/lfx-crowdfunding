@@ -287,9 +287,9 @@ func NewServer(ctx context.Context, cfg *Config, logger *slog.Logger) (*Server, 
 		r.With(jwtAuth.OptionalMiddleware).Get("/initiatives/{id}", initiativeH.GetByID)
 		r.Get("/initiatives/{id}/transactions", initiativeH.GetTransactions)
 
-		// Rejects an Auth0 caller whose sub differs from the legacy_user_id bound to
-		// the row their username claim resolves to. Every route whose handler
-		// resolves the caller by principal.Username must carry it.
+		// Rejects a caller whose username resolves to a row bound to a subject
+		// that username does not stand for. Every route whose handler resolves
+		// the caller by principal.Username must carry it.
 		subjectBinding := auth.RequireSubjectBinding(userRepo.GetByUsername, logger)
 
 		// Writer mutations on a specific initiative: creator or a writer on its
