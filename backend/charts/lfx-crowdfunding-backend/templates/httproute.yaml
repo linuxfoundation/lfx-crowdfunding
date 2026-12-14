@@ -34,7 +34,8 @@ spec:
     # handling: Traefik always forwards the original body to the backend
     # regardless of the auth middleware. The middleware's forwardBody (needed
     # by initiative-attribution-write) only copies it to Heimdall too, so the
-    # bytes the Stripe signature covers are unchanged.
+    # bytes the Stripe signature covers are unchanged. Bodies over
+    # heimdall.maxBodySize are refused by the middleware on every path.
     - matches:
         - path:
             type: PathPrefix

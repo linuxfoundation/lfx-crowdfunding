@@ -5,7 +5,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -63,8 +62,7 @@ func (h *UploadHandler) CreatePresignedURL(w http.ResponseWriter, r *http.Reques
 	}
 
 	var body presignedURLRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &body, nil) {
 		return
 	}
 

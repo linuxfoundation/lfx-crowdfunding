@@ -18,4 +18,5 @@ spec:
     # this Heimdall gets headers only and its deny_all guard denies every
     # request (lfx-crowdfunding#383).
     forwardBody: true
+    maxBodySize: {{ int64 .Values.heimdall.maxBodySize }}
 {{- end }}

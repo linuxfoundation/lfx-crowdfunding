@@ -28,3 +28,7 @@ No Kubernetes resource is rendered; this file only produces errors.
 {{- if and .Values.heimdall.enabled (not .Values.heimdall.add_middleware) }}
 {{- fail (printf "\n\nvalues.yaml: heimdall.add_middleware is required when heimdall.enabled is true.\nUnlike lfx-namespace platform services, this chart's HTTPRoute Middleware ExtensionRef is namespace-local, so Middleware/heimdall must exist in this backend's own namespace or every route becomes unavailable.\nSet it to true:\n  heimdall:\n    add_middleware: true") }}
 {{- end }}
+
+{{- if and .Values.heimdall.add_middleware (le (int64 (default 0 .Values.heimdall.maxBodySize)) 0) }}
+{{- fail (printf "\n\nvalues.yaml: heimdall.maxBodySize must be a positive number of bytes when heimdall.add_middleware is true.\nIt is the largest request body the gateway accepts for this backend. Keep it equal to the API's own cap (1 MiB):\n  heimdall:\n    maxBodySize: 1048576") }}
+{{- end }}

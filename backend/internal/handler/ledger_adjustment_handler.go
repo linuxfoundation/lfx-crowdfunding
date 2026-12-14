@@ -4,11 +4,9 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/domain"
 	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/domain/models"
 	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/service"
 )
@@ -33,8 +31,7 @@ func (h *LedgerAdjustmentHandler) Create(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var input models.LedgerAdjustmentInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 	adjustment, created, err := h.svc.Record(r.Context(), principal.Username, input)

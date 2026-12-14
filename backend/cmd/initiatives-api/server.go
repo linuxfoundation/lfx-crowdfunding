@@ -245,6 +245,7 @@ func NewServer(ctx context.Context, cfg *Config, logger *slog.Logger) (*Server, 
 	r := chi.NewRouter()
 	r.Use(chimiddleware.RequestID)
 	r.Use(chimiddleware.Recoverer)
+	r.Use(handler.LimitRequestBody(handler.MaxRequestBodyBytes))
 	// otelhttp must sit inside Chi's Timeout middleware so that its
 	// RespWriterWrapper only ever sees one WriteHeader call. If otelhttp
 	// wraps the outer http.Server handler it observes both Chi's 504 timeout

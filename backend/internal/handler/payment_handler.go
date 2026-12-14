@@ -5,7 +5,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/linuxfoundation/lfx-v2-initiatives-service/internal/domain"
@@ -57,7 +56,10 @@ func (h *PaymentHandler) AttachPaymentMethod(w http.ResponseWriter, r *http.Requ
 	var body struct {
 		PaymentMethodID string `json:"payment_method_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.PaymentMethodID == "" {
+	if !decodeJSON(w, r, &body, nil) {
+		return
+	}
+	if body.PaymentMethodID == "" {
 		Error(w, domain.ErrInvalidInput)
 		return
 	}

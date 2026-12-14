@@ -267,8 +267,7 @@ func (h *InitiativeHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var input models.InitiativeCreateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 
@@ -290,8 +289,7 @@ func (h *InitiativeHandler) Update(w http.ResponseWriter, r *http.Request) {
 
 	id := chi.URLParam(r, "id")
 	var input models.InitiativeUpdateInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 
@@ -314,8 +312,7 @@ func (h *InitiativeHandler) UpdateAttribution(w http.ResponseWriter, r *http.Req
 
 	id := chi.URLParam(r, "id")
 	var input models.Attribution
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		Error(w, domain.ErrInvalidInput)
+	if !decodeJSON(w, r, &input, nil) {
 		return
 	}
 

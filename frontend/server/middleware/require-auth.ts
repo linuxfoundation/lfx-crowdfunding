@@ -9,6 +9,7 @@ import type { ProtectedRoute } from '../types/auth.types';
 // Compiled once at module load — not inside the match functions — to avoid
 // allocating a new RegExp on every request.
 const RE_DONATIONS = /^\/api\/initiatives\/[^/]+\/donations$/;
+const RE_SUBSCRIPTIONS = /^\/api\/initiatives\/[^/]+\/subscriptions$/;
 const RE_PROCESS_APPROVAL = /^\/api\/initiatives\/[^/]+\/process-approval\/[^/]+$/;
 const RE_EXPENSE_ACTION = /^\/api\/expense-email\/[^/]+\/[^/]+$/;
 
@@ -20,6 +21,7 @@ const PROTECTED: ProtectedRoute[] = [
   { match: (p) => p === '/api/presigned-url', methods: ['POST'] },
   { match: (p) => p.startsWith('/api/payment/') },
   { match: (p) => RE_DONATIONS.test(p), methods: ['POST'] },
+  { match: (p) => RE_SUBSCRIPTIONS.test(p), methods: ['POST'] },
   { match: (p) => RE_PROCESS_APPROVAL.test(p), methods: ['POST'] },
   { match: (p) => RE_EXPENSE_ACTION.test(p), methods: ['POST'] },
   { match: (p) => p === '/api/fundraise', methods: ['POST'] },
