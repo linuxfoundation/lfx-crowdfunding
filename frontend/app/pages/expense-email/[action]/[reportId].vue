@@ -5,7 +5,7 @@
 <template>
   <div class="flex flex-col items-center justify-center min-h-screen gap-4 px-4">
     <lfx-card
-      v-if="config"
+      v-if="config && token"
       class="flex flex-col gap-4 p-8 max-w-md w-full"
     >
       <h1 class="text-heading-3 font-semibold">{{ config.title }}</h1>
@@ -59,18 +59,30 @@ const reportId = route.params.reportId as string;
 const config = getExpenseAction(action);
 const submitting = ref(false);
 // Signed token from the emailed link; forwarded as-is for the Reimbursement Service to verify.
-const token = typeof route.query.token === 'string' ? route.query.token : undefined;
+// Every emailed link carries one, and the backend refuses actions without it.
+const token = typeof route.query.token === 'string' && route.query.token ? route.query.token : undefined;
 
 // Loading this page must never change state; the POST only fires from an explicit click.
 onMounted(async () => {
+  // On a direct load (the usual case: a link from an email) this hook runs before the
+  // layout's toast component has mounted, and a toast added now is lost. Wait a tick.
+  if (!config || !token) await nextTick();
   if (!config) {
     showToast(`Unknown action "${action}". Please use the link from your email.`, ToastTypesEnum.negative);
+    await router.replace('/');
+    return;
+  }
+  if (!token) {
+    showToast(
+      'This link is incomplete or out of date. Please use the link from your most recent expense email.',
+      ToastTypesEnum.negative,
+    );
     await router.replace('/');
   }
 });
 
 const confirm = async () => {
-  if (!config || submitting.value) return;
+  if (!config || !token || submitting.value) return;
   submitting.value = true;
 
   try {
@@ -79,7 +91,7 @@ const confirm = async () => {
     await whenProfileSynced();
     await $fetch(`/api/expense-email/${encodeURIComponent(action)}/${encodeURIComponent(reportId)}`, {
       method: 'POST',
-      query: token ? { token } : undefined,
+      query: { token },
     });
     showToast(`The expense report has been ${config.past}.`, ToastTypesEnum.positive);
   } catch {

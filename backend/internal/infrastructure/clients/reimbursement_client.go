@@ -75,8 +75,8 @@ type ReimbursementClient interface {
 	// the given expense report in the Reimbursement Service. actor is the
 	// authenticated user who triggered it; the RS records who asked in its
 	// audit trail. token is the signed token from the emailed link; the RS
-	// verifies it, so it is forwarded untouched (and never logged). Empty when
-	// the link carried none.
+	// verifies it, so it is forwarded untouched (and never logged). The
+	// expense handler refuses requests without one before calling this.
 	// Maps upstream 404 → domain.ErrExpenseReportNotFound so callers can
 	// distinguish missing reports from other upstream errors.
 	ProcessExpenseAction(ctx context.Context, action, reportID, token string, actor *models.Principal) error
