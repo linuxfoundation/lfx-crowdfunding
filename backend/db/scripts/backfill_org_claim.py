@@ -46,6 +46,7 @@ import psycopg2
 import psycopg2.extras
 import stripe
 from backfill_donation_status import DEFAULT_CF_DB, _connect_cf
+from db_connect import add_tls_args, apply_tls_args, connect
 
 CSV_PATH = Path(__file__).with_name("org_domains.csv")
 STEPS = ("cf", "stripe")
@@ -170,6 +171,7 @@ def parse_args():
     p.add_argument("--cf-db-url", help="PostgreSQL DSN for the CF DB (overrides CF_DB_URL and the dev tunnel).")
     p.add_argument("--export", type=Path, metavar="FILE",
                    help="Write the org_id,name,domain CSV for ledger-service's backfill. Runs nothing else.")
+    add_tls_args(p)
     return p.parse_args()
 
 
@@ -184,6 +186,7 @@ def finish(conn, apply: bool) -> None:
 
 def main():
     args = parse_args()
+    apply_tls_args(args)
     steps = [args.only] if args.only else list(STEPS)
     domains = load_domains()
     print(f"{len(domains):,} curated domains in {CSV_PATH.name}", flush=True)
@@ -192,7 +195,7 @@ def main():
     cf_db_url = args.cf_db_url or os.environ.get("CF_DB_URL")
     if not cf_db_url and not DEFAULT_CF_DB["password"]:
         raise SystemExit("ERROR: set CF_DB_PASSWORD / CF_DB_URL or pass --cf-db-url.")
-    cf_conn = _connect_cf(cf_db_url) if cf_db_url else psycopg2.connect(**DEFAULT_CF_DB)
+    cf_conn = _connect_cf(cf_db_url) if cf_db_url else connect(**DEFAULT_CF_DB)
 
     if args.export:
         print("\n[export] org claims for ledger-service", flush=True)

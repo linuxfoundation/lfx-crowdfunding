@@ -59,6 +59,8 @@ Usage
   export AWS_REGION=us-east-1
 
   export PG_DSN="host=localhost port=5432 dbname=lff user=postgres password=..."
+  # A non-loopback PG_DSN host is verified with sslmode=verify-full: pass
+  # --ssl-root-cert <CA bundle> or set PGSSLROOTCERT (see db_connect.py).
 
   # Stage selects the DynamoDB table prefix (lff-<stage>-*).
   # Accepts: dev | staging | prod  (default: prod)
@@ -84,6 +86,8 @@ import boto3
 import psycopg2
 import psycopg2.extras
 from boto3.dynamodb.types import TypeDeserializer as _TypeDeserializer
+
+from db_connect import add_tls_args, apply_tls_args, connect
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -117,6 +121,7 @@ def _parse_args() -> argparse.Namespace:
         choices=sorted(_VALID_STAGES),
         help="DynamoDB table stage prefix: dev | staging | prod  (default: prod, or $DYNAMO_STAGE)",
     )
+    add_tls_args(parser)
     return parser.parse_args()
 
 
@@ -1472,6 +1477,7 @@ def migrate_subscriptions(
 
 def main():
     args = _parse_args()
+    apply_tls_args(args)
     stage = args.stage
 
     def t(suffix: str) -> str:
@@ -1523,7 +1529,7 @@ def main():
 
     # ── 3. Migrate in FK dependency order ────────────────────────────────────
     log.info("Connecting to PostgreSQL …")
-    conn = psycopg2.connect(PG_DSN)
+    conn = connect(PG_DSN)
     conn.autocommit = False
 
     try:

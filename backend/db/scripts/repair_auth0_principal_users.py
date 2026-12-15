@@ -57,6 +57,7 @@ from dataclasses import dataclass, field
 import psycopg2
 import psycopg2.extras
 from backfill_donation_status import DEFAULT_CF_DB, _connect_cf
+from db_connect import add_tls_args, apply_tls_args, connect
 
 # Inverse of auth-service's username_to_sub for "safe" usernames, the same rule
 # as usernameFromAuth0Subject in backend/internal/infrastructure/auth/jwt.go.
@@ -272,15 +273,17 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--apply", action="store_true", help="Commit the changes. Without this flag they are rolled back.")
     p.add_argument("--cf-db-url", help="PostgreSQL DSN for the CF DB (overrides CF_DB_URL and the dev tunnel).")
+    add_tls_args(p)
     return p.parse_args()
 
 
 def main():
     args = parse_args()
+    apply_tls_args(args)
     cf_db_url = args.cf_db_url or os.environ.get("CF_DB_URL")
     if not cf_db_url and not DEFAULT_CF_DB["password"]:
         raise SystemExit("ERROR: set CF_DB_PASSWORD / CF_DB_URL or pass --cf-db-url.")
-    conn = _connect_cf(cf_db_url) if cf_db_url else psycopg2.connect(**DEFAULT_CF_DB)
+    conn = _connect_cf(cf_db_url) if cf_db_url else connect(**DEFAULT_CF_DB)
     print("APPLY" if args.apply else "DRY RUN: every change below is rolled back", flush=True)
     try:
         _, review = run(conn)
