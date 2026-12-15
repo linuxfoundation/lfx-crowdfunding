@@ -58,6 +58,11 @@ def _split(value: str) -> list[str]:
     return [v.strip() for v in value.split(",")] if value else [""]
 
 
+def _param_or_env(params: dict, key: str, env: str) -> str:
+    # libpq reads the env var only when the parameter is absent; an explicit empty value wins.
+    return str(params[key]) if key in params else os.environ.get(env, "")
+
+
 def _target_hosts(params: dict) -> list[str]:
     # A service entry (service= or PGSERVICE) can supply host/hostaddr from pg_service.conf, which
     # parse_dsn doesn't read, so its real target is unknown here: treat it as remote.
@@ -68,8 +73,8 @@ def _target_hosts(params: dict) -> list[str]:
     # connects to; an empty hostaddr entry means "use host" for that position. Both may be
     # comma-separated lists (a single entry applies to every position), and both fall back to the
     # PG* env vars.
-    hosts = _split(params.get("host") or os.environ.get("PGHOST") or "")
-    addrs = _split(params.get("hostaddr") or os.environ.get("PGHOSTADDR") or "")
+    hosts = _split(_param_or_env(params, "host", "PGHOST"))
+    addrs = _split(_param_or_env(params, "hostaddr", "PGHOSTADDR"))
     n = max(len(hosts), len(addrs))
     hosts = hosts * n if len(hosts) == 1 else hosts + [""] * (n - len(hosts))
     addrs = addrs * n if len(addrs) == 1 else addrs + [""] * (n - len(addrs))

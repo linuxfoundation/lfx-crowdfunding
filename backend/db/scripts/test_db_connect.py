@@ -32,7 +32,9 @@ class FakeConn:
 @pytest.fixture
 def calls(monkeypatch, tmp_path):
     for var in ("PGHOST", "PGHOSTADDR", "PGSSLMODE", "PGSSLROOTCERT", "PGSERVICE"):
-        monkeypatch.delenv(var, raising=False)
+        # setenv first so teardown restores (removes) the variable even if a test sets it later
+        monkeypatch.setenv(var, "")
+        monkeypatch.delenv(var)
     monkeypatch.setenv("HOME", str(tmp_path))  # no ~/.postgresql/root.crt
     recorded = []
 
@@ -69,6 +71,17 @@ REMOTE = [
         {},
     ),
     ("host=db.example.com hostaddr=127.0.0.1,10.0.0.5 dbname=d", {}, {}),
+    # an explicit empty hostaddr/host keeps libpq from reading PGHOSTADDR/PGHOST
+    (
+        "host=db.example.com hostaddr='' sslmode=disable dbname=d",
+        {},
+        {"PGHOSTADDR": "127.0.0.1"},
+    ),
+    (
+        "",
+        {"host": "db.example.com", "hostaddr": "", "dbname": "d"},
+        {"PGHOSTADDR": "127.0.0.1"},
+    ),
     ("service=prod dbname=d", {}, {}),
     ("dbname=d", {}, {"PGSERVICE": "prod"}),
     ("host=localhost dbname=d", {}, {"PGSERVICE": "prod"}),
@@ -121,6 +134,13 @@ LOCAL = [
 def test_loopback_targets_are_unchanged(calls, dsn, kwargs):
     db_connect.connect(dsn, **kwargs)
     assert calls == [(dsn, kwargs)]
+
+
+def test_explicit_empty_host_ignores_pghost(calls, monkeypatch):
+    # host='' means the default unix socket; libpq doesn't fall back to PGHOST then
+    monkeypatch.setenv("PGHOST", "db.example.com")
+    db_connect.connect("host='' dbname=d")
+    assert calls == [("host='' dbname=d", {})]
 
 
 def test_sslrootcert_in_dsn_counts_as_a_bundle(calls, tmp_path):
