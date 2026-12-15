@@ -44,6 +44,11 @@ Usage (apply using explicit flags for both DBs):
       --ledger-db-url "postgres://postgres:<pass>@<ledger-host>:5432/ledger" \\
       --cf-db-url     "postgres://crowdfunding:<pass>@<cf-host>:5432/crowdfunding"
 
+TLS: connections to a non-loopback host (e.g. the Ledger RDS endpoint) use
+sslmode=verify-full and need the AWS RDS CA bundle, see db_connect.py:
+    --ssl-root-cert <file>   or   PGSSLROOTCERT=<file>
+The default CF dev tunnel (127.0.0.1) is loopback and needs neither.
+
 Requires: psycopg2-binary
     pip install psycopg2-binary
 """
@@ -59,6 +64,8 @@ if TYPE_CHECKING:
 
 import psycopg2
 import psycopg2.extras
+
+from db_connect import add_tls_args, apply_tls_args, connect
 
 # ---------------------------------------------------------------------------
 # Defaults — overridden by env vars, then by CLI flags (highest priority)
@@ -241,7 +248,7 @@ def _connect_cf(dsn: str):
     query = parse_qs(parsed.query, keep_blank_values=True)
     schema = query.pop("search_path", ["crowdfunding"])[0]
     clean = urlunparse(parsed._replace(query=urlencode({k: v[0] for k, v in query.items()})))
-    return psycopg2.connect(clean, options=f"-c search_path={schema}")
+    return connect(clean, options=f"-c search_path={schema}")
 
 
 # ---------------------------------------------------------------------------
@@ -267,11 +274,13 @@ def parse_args():
         help="PostgreSQL DSN for the Ledger DB (overrides the default prod Ledger). "
              "Format: postgres://user:pass@host:port/dbname",
     )
+    add_tls_args(p)
     return p.parse_args()
 
 
 def main():
     args = parse_args()
+    apply_tls_args(args)
 
     # --- Validate required config ---
     if not args.ledger_db_url and not LEDGER_DB["host"]:
@@ -294,10 +303,10 @@ def main():
     # --- Connect to Ledger DB ---
     if args.ledger_db_url:
         print(f"Connecting to Ledger DB: {args.ledger_db_url.split('@')[-1]}…", flush=True)
-        ledger_conn = psycopg2.connect(args.ledger_db_url)
+        ledger_conn = connect(args.ledger_db_url)
     else:
         print("Connecting to Ledger prod DB…", flush=True)
-        ledger_conn = psycopg2.connect(**LEDGER_DB)
+        ledger_conn = connect(**LEDGER_DB)
     ledger_conn.set_session(readonly=True, autocommit=True)
 
     print("Loading Ledger credit transactions…", flush=True)
@@ -312,7 +321,7 @@ def main():
         cf_conn = _connect_cf(cf_db_url)
     else:
         print("Connecting to CF DB (dev tunnel)…", flush=True)
-        cf_conn = psycopg2.connect(**DEFAULT_CF_DB)
+        cf_conn = connect(**DEFAULT_CF_DB)
 
     print("Loading NULL-status donations…", flush=True)
     donations = load_null_donations(cf_conn)
