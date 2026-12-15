@@ -53,8 +53,8 @@ def ca(tmp_path, monkeypatch):
 
 
 REMOTE = [
-    ("postgres://u:p@db.example.com:5432/d", {}, {}),
-    ("postgres://u:p@db.example.com:5432/d?sslmode=disable", {}, {}),
+    ("postgres://u@db.example.com:5432/d", {}, {}),
+    ("postgres://u@db.example.com:5432/d?sslmode=disable", {}, {}),
     ("host=db.example.com sslmode=disable dbname=d", {}, {}),
     ("host=db.example.com dbname=d", {}, {"PGSSLMODE": "disable"}),
     ("", {"host": "10.0.0.5", "port": 5432, "dbname": "d"}, {}),
@@ -97,8 +97,8 @@ def test_remote_targets_need_a_ca_bundle(calls, monkeypatch, dsn, kwargs, env):
 
 
 LOCAL = [
-    ("postgres://u:p@127.0.0.1:15432/d", {}),
-    ("postgres://u:p@localhost:15432/d", {}),
+    ("postgres://u@127.0.0.1:15432/d", {}),
+    ("postgres://u@localhost:15432/d", {}),
     ("host=::1 dbname=d", {}),
     ("host=/tmp dbname=d", {}),
     ("dbname=d", {}),
