@@ -35,8 +35,9 @@ func NewExpenseHandler(rsClient clients.ReimbursementClient, userRepo domain.Use
 // Content on success.
 //
 // The caller must be one of the approvers the Reimbursement Service emailed for
-// this report (the initiative owner, or the Travel Fund admin). Callers who are
-// not — and reports that don't exist — both get 404, so report IDs can't be
+// this report (the initiative owner, or the Travel Fund admin), and must present
+// the signed ?token= from that email. Callers who are not, requests without a
+// token, and reports that don't exist all get 404, so report IDs can't be
 // probed, and the action is never forwarded for them.
 func (h *ExpenseHandler) ProcessAction(w http.ResponseWriter, r *http.Request) {
 	if h.rsClient == nil {
@@ -81,6 +82,16 @@ func (h *ExpenseHandler) ProcessAction(w http.ResponseWriter, r *http.Request) {
 	actor := *principal
 	actor.Email = email // forwarded to RS and shown in the Slack message
 
+	// Every emailed approve/reject link carries a token signed by the RS for
+	// this action and report. Requiring it ties the action to the emailed link
+	// itself rather than to the stored email alone. The RS verifies it; a
+	// request without one is refused here before the RS is contacted.
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		Error(w, domain.ErrExpenseReportNotFound)
+		return
+	}
+
 	approvers, err := h.rsClient.GetExpenseApprovers(r.Context(), reportID)
 	if err != nil {
 		Error(w, err)
@@ -93,8 +104,6 @@ func (h *ExpenseHandler) ProcessAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The signed token from the emailed link is verified by the RS, not here.
-	token := r.URL.Query().Get("token")
 	if err := h.rsClient.ProcessExpenseAction(r.Context(), action, reportID, token, &actor); err != nil {
 		Error(w, err)
 		return

@@ -659,7 +659,8 @@ spec:
     # gateway to check it against. Per-report authorization is enforced in
     # ExpenseHandler.ProcessAction: the caller's email must be one the
     # Reimbursement Service sent the approval email to (Heimdall tokens carry
-    # no email, so it is read from the caller's user row). Tracked in #283.
+    # no email, so it is read from the caller's user row), and the request
+    # must carry the signed token from that email. Tracked in #283.
     - id: "rule:lfx:lfx-crowdfunding-backend:expense"
       allow_encoded_slashes: "off"
       match:

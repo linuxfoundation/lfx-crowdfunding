@@ -46,6 +46,8 @@ International wire transfers can take up to six weeks from approval to reach you
 
 Only the person the approval email was sent to can approve or reject that expense. If you are signed in with a different account — including a beneficiary trying to approve their own expense — you will see a "not found" message instead.
 
+Open the link exactly as it appears in the email. If the link has been shortened or cut off when copied, you will see a message asking you to use the link from your most recent expense email.
+
 ## After completing
 
 Approved expenses are reflected in the initiative's **Financials** tab under the expenses breakdown. All approved expenses are visible to anyone visiting the initiative page, showing the date, category, description, and amount of each expense.

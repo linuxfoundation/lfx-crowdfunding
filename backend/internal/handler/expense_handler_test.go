@@ -78,10 +78,15 @@ func expenseRouter(h *ExpenseHandler) chi.Router {
 	return r
 }
 
-// expenseReq builds a request carrying the given principal (nil = none).
+// expenseReq builds a request with the emailed token, carrying the given
+// principal (nil = none).
 func expenseReq(action, reportID string, p *models.Principal) *http.Request {
+	return expenseReqWithQuery(action, reportID, "?token=signed.tok", p)
+}
+
+func expenseReqWithQuery(action, reportID, query string, p *models.Principal) *http.Request {
 	req := httptest.NewRequest(http.MethodPost,
-		"/crowdfunding/expense/"+action+"/"+reportID, nil)
+		"/crowdfunding/expense/"+action+"/"+reportID+query, nil)
 	if p != nil {
 		req = req.WithContext(auth.ContextWithPrincipal(req.Context(), p))
 	}
@@ -129,16 +134,40 @@ func TestExpenseHandler_ProcessAction_Success(t *testing.T) {
 
 func TestExpenseHandler_ProcessAction_ForwardsEmailToken(t *testing.T) {
 	stub := &stubRSClient{approvers: []string{ownerEmail}}
-	req := httptest.NewRequest(http.MethodPost, "/crowdfunding/expense/approve/R-001?token=signed.tok", nil)
-	req = req.WithContext(auth.ContextWithPrincipal(req.Context(), owner()))
 
-	w := serve(stub, ownerRepo(), req)
+	w := serve(stub, ownerRepo(), expenseReq("approve", "R-001", owner()))
 
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("expected 204, got %d", w.Code)
 	}
 	if stub.capturedToken != "signed.tok" {
 		t.Errorf("expected token forwarded, got %q", stub.capturedToken)
+	}
+}
+
+// An approver without the emailed token gets the same 404 as a non-approver,
+// and the RS is not contacted.
+func TestExpenseHandler_ProcessAction_MissingTokenGetsNotFound(t *testing.T) {
+	for name, query := range map[string]string{"no query": "", "empty token": "?token="} {
+		t.Run(name, func(t *testing.T) {
+			stub := &stubRSClient{approvers: []string{ownerEmail}}
+
+			w := serve(stub, ownerRepo(), expenseReqWithQuery("approve", "R-001", query, owner()))
+
+			if w.Code != http.StatusNotFound {
+				t.Errorf("expected 404, got %d", w.Code)
+			}
+			if stub.approversCalled || stub.actionCalled {
+				t.Error("RS must not be contacted without a token")
+			}
+
+			nonApprover := serve(&stubRSClient{approvers: []string{ownerEmail}},
+				repoFor("bene@example.org"), expenseReq("approve", "R-001", &models.Principal{Username: "bene"}))
+			if w.Code != nonApprover.Code || w.Body.String() != nonApprover.Body.String() {
+				t.Errorf("missing token response %d %q differs from non-approver %d %q",
+					w.Code, w.Body.String(), nonApprover.Code, nonApprover.Body.String())
+			}
+		})
 	}
 }
 
