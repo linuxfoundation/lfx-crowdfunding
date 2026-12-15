@@ -7,7 +7,8 @@ Connections to a non-loopback host always use sslmode=verify-full: the
 connection is encrypted and the server certificate is checked against a CA
 bundle, including the hostname. This overrides any sslmode in a DSN or in
 PGSSLMODE. Loopback hosts and unix sockets (e.g. a kubectl port-forward
-tunnel) are left as they are.
+tunnel) are left as they are. A libpq service entry (service= or PGSERVICE) is
+always treated as remote, because its host comes from pg_service.conf.
 
 CA bundle for AWS RDS (Ledger DB, LFX v2 shared RDS):
     curl -fsSLo ~/.postgresql/rds-global-bundle.pem \\
@@ -53,17 +54,26 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+def _split(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",")] if value else [""]
+
+
 def _target_hosts(params: dict) -> list[str]:
-    # hostaddr, when set, is the address libpq actually connects to; host is then only used for the
-    # certificate check. Both may be comma-separated lists, and both fall back to the PG* env vars.
-    raw = (
-        params.get("hostaddr")
-        or os.environ.get("PGHOSTADDR")
-        or params.get("host")
-        or os.environ.get("PGHOST")
-        or ""
-    )
-    return [h.strip() for h in raw.split(",")] if raw else [""]
+    # A service entry (service= or PGSERVICE) can supply host/hostaddr from pg_service.conf, which
+    # parse_dsn doesn't read, so its real target is unknown here: treat it as remote.
+    service = params.get("service") or os.environ.get("PGSERVICE")
+    if service:
+        return [f"<service {service}>"]
+    # Each list position is one endpoint. hostaddr, when set for a position, is the address libpq
+    # connects to; an empty hostaddr entry means "use host" for that position. Both may be
+    # comma-separated lists (a single entry applies to every position), and both fall back to the
+    # PG* env vars.
+    hosts = _split(params.get("host") or os.environ.get("PGHOST") or "")
+    addrs = _split(params.get("hostaddr") or os.environ.get("PGHOSTADDR") or "")
+    n = max(len(hosts), len(addrs))
+    hosts = hosts * n if len(hosts) == 1 else hosts + [""] * (n - len(hosts))
+    addrs = addrs * n if len(addrs) == 1 else addrs + [""] * (n - len(addrs))
+    return [addr or host for host, addr in zip(hosts, addrs)]
 
 
 def _root_cert_available(params: dict) -> bool:
